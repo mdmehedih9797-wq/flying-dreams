@@ -10,8 +10,9 @@
 body{font-family:Arial,sans-serif;background:#f0f2f5;margin:0;color:#222}
 button,input,textarea{font-size:16px;border-radius:8px;font-family:inherit}
 .btn{background:#1877f2;color:#fff;border:0;padding:11px 16px;cursor:pointer}
-.btn:disabled{opacity:.6}
 .btn.gray{background:#e4e6eb;color:#222}
+.btn.red{background:#e4e6eb;color:#c00}
+.btn:disabled{opacity:.6}
 input,textarea{width:100%;padding:12px;margin:6px 0;border:1px solid #ccc}
 .hide{display:none!important}
 #msg{text-align:center;min-height:22px;margin:8px 0}
@@ -21,7 +22,7 @@ input,textarea{width:100%;padding:12px;margin:6px 0;border:1px solid #ccc}
 .tabs{display:flex;gap:6px;margin-bottom:6px}
 .tabs button{flex:1;background:#e4e6eb;color:#000;border:0;padding:12px}
 .tabs button.on{background:#1877f2;color:#fff}
-.box>div>button.btn,#goBtn{width:100%}
+#goBtn{width:100%}
 header{position:sticky;top:0;z-index:5;background:#1877f2;color:#fff;display:flex;align-items:center;justify-content:space-between;padding:10px 14px}
 .logo{display:flex;align-items:center;gap:8px;font-size:21px;font-weight:bold}
 header button{background:#fff3;color:#fff;border:0;padding:8px 12px;cursor:pointer}
@@ -32,11 +33,16 @@ nav button span{display:block;font-size:22px}
 nav button.on{color:#1877f2;font-weight:bold}
 .card{background:#fff;border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px #0002}
 .row{display:flex;gap:10px;align-items:center}
+.row input{flex:1;margin:0}
+.person{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid #eee}
+.person .name{flex:1;font-weight:bold}
+.person .btn{padding:8px 12px;font-size:14px;white-space:nowrap}
 .av{border-radius:50%;object-fit:cover;background:#1877f2;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;flex-shrink:0}
 .post-img{width:100%;border-radius:8px;margin-top:8px;max-height:420px;object-fit:cover}
 .small{color:#65676b;font-size:13px}
 .cover{height:150px;border-radius:12px;background:#9ab8e8 center/cover no-repeat}
-.pav{margin:-45px 0 0 14px;border:4px solid #fff}
+.pav{margin:-45px 0 0 14px;width:fit-content}
+.pav .av{border:4px solid #fff}
 .del{background:none;border:0;color:#c00;cursor:pointer;margin-left:auto}
 label.file{display:block;margin:8px 0 2px;font-size:14px;color:#444}
 </style>
@@ -164,8 +170,9 @@ function go(p){
   say("");
   if(p==="home")pageHome();
   else if(p==="me")pageMe();
+  else if(p==="friends")pageFriends();
   else{
-    const t={friends:"বন্ধু",chat:"মেসেজ",notif:"নোটিফিকেশন"}[p];
+    const t={chat:"মেসেজ",notif:"নোটিফিকেশন"}[p];
     $("page").innerHTML=`<div class="card"><h3>${t}</h3><p class="small">এই অংশ পরের ধাপে যোগ হবে।</p></div>`;
   }
 }
@@ -178,6 +185,7 @@ async function upload(file,folder){
   return sb.storage.from("media").getPublicUrl(path).data.publicUrl;
 }
 
+/* ---------- হোম ---------- */
 function pageHome(){
   $("page").innerHTML=`
   <div class="card">
@@ -231,6 +239,7 @@ async function delPost(id){
   loadFeed();
 }
 
+/* ---------- প্রোফাইল ---------- */
 function pageMe(){
   const p=myProfile||{};
   $("page").innerHTML=`
@@ -269,6 +278,105 @@ async function saveProfile(){
     say("সেভ হয়েছে ✔",true);
     pageMe();
   }catch(e){say("সেভ হয়নি: "+(e.message||e));$("eBtn").disabled=false;}
+}
+
+/* ---------- বন্ধু ---------- */
+let lastQuery="";
+
+function pageFriends(){
+  $("page").innerHTML=`
+  <div class="card">
+    <h3 style="margin-top:0">বন্ধু খুঁজুন</h3>
+    <div class="row"><input id="sq" placeholder="নাম লিখুন"><button class="btn" onclick="searchUsers()">খুঁজুন</button></div>
+    <div id="sres"></div>
+  </div>
+  <div id="freq"></div>
+  <div id="flist"></div>`;
+  lastQuery="";
+  loadFriends();
+}
+
+async function getFriendships(){
+  const r=await sb.from("friendships").select("*");
+  if(r.error){say("বন্ধুর তথ্য আসেনি: "+r.error.message);return [];}
+  return r.data||[];
+}
+
+function findF(fs,id){
+  return fs.find(x=>(x.requester===me.id&&x.addressee===id)||(x.requester===id&&x.addressee===me.id));
+}
+
+async function searchUsers(){
+  const q=$("sq").value.trim();
+  if(!q){say("একটি নাম লিখুন");return;}
+  lastQuery=q;
+  say("খোঁজা হচ্ছে...",true);
+  const r=await sb.from("profiles").select("id,full_name,avatar_url").ilike("full_name","%"+q+"%").neq("id",me.id).limit(20);
+  if(r.error){say("খোঁজা যায়নি: "+r.error.message);return;}
+  say("");
+  const fs=await getFriendships();
+  if(!r.data.length){$("sres").innerHTML=`<p class="small">কাউকে পাওয়া যায়নি।</p>`;return;}
+  $("sres").innerHTML=r.data.map(p=>{
+    const f=findF(fs,p.id);
+    let act=`<button class="btn" onclick="sendReq('${p.id}')">বন্ধু যোগ করুন</button>`;
+    if(f){
+      if(f.status==="accepted")act=`<span class="small">✔ বন্ধু</span>`;
+      else if(f.requester===me.id)act=`<span class="small">অনুরোধ পাঠানো হয়েছে</span>`;
+      else act=`<button class="btn" onclick="acceptReq('${f.id}')">গ্রহণ করুন</button>`;
+    }
+    return `<div class="person">${av(p,44)}<div class="name">${esc(p.full_name||"ব্যবহারকারী")}</div>${act}</div>`;
+  }).join("");
+}
+
+async function loadFriends(){
+  const fs=await getFriendships();
+  const otherIds=[...new Set(fs.map(f=>f.requester===me.id?f.addressee:f.requester))];
+  let map={};
+  if(otherIds.length){
+    const {data}=await sb.from("profiles").select("id,full_name,avatar_url").in("id",otherIds);
+    (data||[]).forEach(p=>map[p.id]=p);
+  }
+  const incoming=fs.filter(f=>f.status==="pending"&&f.addressee===me.id);
+  const sent=fs.filter(f=>f.status==="pending"&&f.requester===me.id);
+  const friends=fs.filter(f=>f.status==="accepted");
+  const other=f=>map[f.requester===me.id?f.addressee:f.requester]||{full_name:"অজানা"};
+
+  $("freq").innerHTML=incoming.length?`<div class="card"><h3 style="margin-top:0">বন্ধুর অনুরোধ (${incoming.length})</h3>`+
+    incoming.map(f=>{const p=other(f);return `<div class="person">${av(p,44)}<div class="name">${esc(p.full_name||"ব্যবহারকারী")}</div>
+      <button class="btn" onclick="acceptReq('${f.id}')">গ্রহণ</button>
+      <button class="btn red" onclick="removeF('${f.id}')">বাতিল</button></div>`;}).join("")+`</div>`:"";
+
+  $("flist").innerHTML=`<div class="card"><h3 style="margin-top:0">আমার বন্ধু (${friends.length})</h3>`+
+    (friends.length?friends.map(f=>{const p=other(f);return `<div class="person">${av(p,44)}<div class="name">${esc(p.full_name||"ব্যবহারকারী")}</div>
+      <button class="btn red" onclick="removeF('${f.id}')">বাদ দিন</button></div>`;}).join(""):`<p class="small">এখনো কোনো বন্ধু নেই। ওপরে নাম দিয়ে খুঁজুন।</p>`)+
+    (sent.length?`<p class="small">পাঠানো অনুরোধ: ${sent.length}টি অপেক্ষমাণ</p>`:"")+`</div>`;
+}
+
+async function refreshFriends(){
+  await loadFriends();
+  if(lastQuery){$("sq").value=lastQuery;await searchUsers();}
+}
+
+async function sendReq(id){
+  const r=await sb.from("friendships").insert({addressee:id});
+  if(r.error){say(r.error.code==="23505"?"আগেই অনুরোধ পাঠানো হয়েছে":"পাঠানো যায়নি: "+r.error.message);return;}
+  say("অনুরোধ পাঠানো হয়েছে",true);
+  refreshFriends();
+}
+
+async function acceptReq(id){
+  const r=await sb.from("friendships").update({status:"accepted"}).eq("id",id);
+  if(r.error){say("গ্রহণ করা যায়নি: "+r.error.message);return;}
+  say("এখন আপনারা বন্ধু",true);
+  refreshFriends();
+}
+
+async function removeF(id){
+  if(!confirm("নিশ্চিত?"))return;
+  const r=await sb.from("friendships").delete().eq("id",id);
+  if(r.error){say("সম্ভব হয়নি: "+r.error.message);return;}
+  say("");
+  refreshFriends();
 }
 
 boot();
