@@ -30,9 +30,10 @@ header{position:sticky;top:0;z-index:5;background:#1877f2;color:#fff;display:fle
 header button{background:#fff3;color:#fff;border:0;padding:8px 12px;cursor:pointer}
 main{max-width:600px;margin:0 auto;padding:10px 10px 90px}
 nav{position:fixed;bottom:0;left:0;right:0;background:#fff;display:flex;border-top:1px solid #ddd;z-index:5}
-nav button{flex:1;background:none;border:0;padding:8px 2px;font-size:11px;color:#65676b;cursor:pointer}
+nav button{position:relative;flex:1;background:none;border:0;padding:8px 2px;font-size:11px;color:#65676b;cursor:pointer}
 nav button span{display:block;font-size:22px}
 nav button.on{color:#1877f2;font-weight:bold}
+.bd{position:absolute;top:2px;right:18%;background:#e0245e;color:#fff;border-radius:10px;font-size:11px;min-width:18px;height:18px;line-height:18px;text-align:center;font-style:normal;padding:0 5px;font-weight:bold}
 .card{background:#fff;border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px #0002}
 .row{display:flex;gap:10px;align-items:center}
 .row input{flex:1;margin:0}
@@ -40,6 +41,8 @@ nav button.on{color:#1877f2;font-weight:bold}
 .person{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid #eee}
 .person .name{flex:1;font-weight:bold}
 .person .btn{padding:8px 12px;font-size:14px;white-space:nowrap}
+.nt{cursor:pointer;padding:10px 8px;border-radius:10px}
+.nt.unread{background:#e7f0fe}
 .av{border-radius:50%;object-fit:cover;background:#1877f2;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;flex-shrink:0}
 .lnk{cursor:pointer}
 .post-img{width:100%;border-radius:8px;margin-top:8px;max-height:420px;object-fit:cover}
@@ -100,8 +103,8 @@ label.file{display:block;margin:8px 0 2px;font-size:14px;color:#444}
   <nav>
     <button id="n-home" onclick="go('home')"><span>🏠</span>হোম</button>
     <button id="n-friends" onclick="go('friends')"><span>👥</span>বন্ধু</button>
-    <button id="n-chat" onclick="go('chat')"><span>💬</span>মেসেজ</button>
-    <button id="n-notif" onclick="go('notif')"><span>🔔</span>নোটিফিকেশন</button>
+    <button id="n-chat" onclick="go('chat')"><span>💬</span>মেসেজ<i id="b-chat" class="bd hide"></i></button>
+    <button id="n-notif" onclick="go('notif')"><span>🔔</span>নোটিফিকেশন<i id="b-notif" class="bd hide"></i></button>
     <button id="n-me" onclick="go('me')"><span>👤</span>প্রোফাইল</button>
   </nav>
 </div>
@@ -137,7 +140,7 @@ const $=id=>document.getElementById(id);
 let mode="login", me=null, myProfile=null;
 let curPage="home", viewUid=null, lastQuery="";
 let feedCtx={el:"feed",uid:null};
-let chatUid=null, chan=null;
+let chatUid=null, chan=null, nch=null;
 const shownMsg=new Set();
 const openCm=new Set();
 const postText={};
@@ -152,6 +155,42 @@ function bn(e){
   if(t.includes("password"))return "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে";
   if(t.includes("rate limit"))return "অনেকবার চেষ্টা হয়েছে, একটু পরে আবার চেষ্টা করুন";
   return "সমস্যা: "+e;
+}
+
+/* ---------- শব্দ ও রিংটোন ---------- */
+let actx=null, ringIv=null;
+function audioCtx(){
+  if(!actx){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;actx=new C();}
+  if(actx.state==="suspended")actx.resume();
+  return actx;
+}
+document.addEventListener("pointerdown",()=>{audioCtx();});
+function tone(freq,start,dur,vol){
+  const c=audioCtx(); if(!c)return;
+  const o=c.createOscillator(), g=c.createGain();
+  o.type="sine"; o.frequency.value=freq;
+  const t0=c.currentTime+start;
+  g.gain.setValueAtTime(0,t0);
+  g.gain.linearRampToValueAtTime(vol,t0+0.02);
+  g.gain.linearRampToValueAtTime(0,t0+dur);
+  o.connect(g); g.connect(c.destination);
+  o.start(t0); o.stop(t0+dur+0.05);
+}
+function beep(){tone(880,0,0.12,0.2);tone(1175,0.14,0.15,0.2);}
+function ringStart(incoming){
+  ringStop();
+  const play=()=>{
+    if(incoming){
+      tone(660,0,0.35,0.3);tone(880,0.4,0.35,0.3);tone(660,0.9,0.35,0.3);tone(880,1.3,0.35,0.3);
+      if(navigator.vibrate)navigator.vibrate([400,200,400]);
+    }else{tone(440,0,0.8,0.15);}
+  };
+  play();
+  ringIv=setInterval(play,incoming?2500:3000);
+}
+function ringStop(){
+  if(ringIv){clearInterval(ringIv);ringIv=null;}
+  if(navigator.vibrate)navigator.vibrate(0);
 }
 
 function setTab(m){
@@ -184,6 +223,7 @@ async function doAuth(){
 async function logout(){
   cleanupCall();
   if(chan){sb.removeChannel(chan);chan=null;}
+  if(nch){sb.removeChannel(nch);nch=null;}
   if(inCh){sb.removeChannel(inCh);inCh=null;}
   Object.values(outCh).forEach(p=>p.then(c=>sb.removeChannel(c)));
   outCh={};
@@ -204,6 +244,8 @@ async function boot(){
   if(!ok) say("প্রোফাইল লোড হয়নি। SQL ঠিকমতো চলেছে কিনা দেখুন।");
   subscribeMsgs();
   subscribeCalls();
+  subscribeNotifs();
+  refreshBadges();
   go("home");
 }
 
@@ -240,7 +282,7 @@ function go(p){
   else if(p==="me")pageMe();
   else if(p==="friends")pageFriends();
   else if(p==="chat")pageChatList();
-  else $("page").innerHTML=`<div class="card"><h3>নোটিফিকেশন</h3><p class="small">এই অংশ পরের ধাপে যোগ হবে।</p></div>`;
+  else if(p==="notif")pageNotif();
 }
 
 async function upload(file,folder){
@@ -249,6 +291,81 @@ async function upload(file,folder){
   const r=await sb.storage.from("media").upload(path,file,{upsert:true,contentType:file.type});
   if(r.error)throw r.error;
   return sb.storage.from("media").getPublicUrl(path).data.publicUrl;
+}
+
+/* ---------- নোটিফিকেশন ---------- */
+function setBadge(id,n){
+  const el=$(id); if(!el)return;
+  el.textContent=n>99?"99+":n;
+  el.classList.toggle("hide",n<=0);
+}
+
+async function refreshBadges(){
+  if(!me)return;
+  const {data}=await sb.from("notifications").select("type").eq("user_id",me.id).eq("is_read",false).limit(200);
+  const rows=data||[];
+  const cm=rows.filter(r=>r.type==="message").length;
+  setBadge("b-chat",cm);
+  setBadge("b-notif",rows.length-cm);
+}
+
+function notifText(type,name){
+  const n=`<b>${esc(name)}</b>`;
+  if(type==="like")return `${n} আপনার পোস্টে লাইক দিয়েছেন`;
+  if(type==="comment")return `${n} আপনার পোস্টে কমেন্ট করেছেন`;
+  if(type==="friend_request")return `${n} আপনাকে বন্ধুর অনুরোধ পাঠিয়েছেন`;
+  if(type==="friend_accept")return `${n} আপনার বন্ধুর অনুরোধ গ্রহণ করেছেন`;
+  if(type==="message")return `${n} আপনাকে মেসেজ পাঠিয়েছেন`;
+  return n;
+}
+
+function subscribeNotifs(){
+  if(nch){sb.removeChannel(nch);nch=null;}
+  nch=sb.channel("notif-"+me.id)
+    .on("postgres_changes",{event:"INSERT",schema:"public",table:"notifications"},payload=>onNotif(payload.new))
+    .subscribe();
+}
+
+async function onNotif(n){
+  if(!n||n.user_id!==me.id)return;
+  if(n.type==="message"&&curPage==="chatroom"&&chatUid===n.actor_id){markMsgRead(n.actor_id);return;}
+  beep();
+  const {data:p}=await sb.from("profiles").select("full_name").eq("id",n.actor_id).maybeSingle();
+  const name=(p&&p.full_name)||"কেউ";
+  const plain={like:"আপনার পোস্টে লাইক দিয়েছেন",comment:"আপনার পোস্টে কমেন্ট করেছেন",friend_request:"বন্ধুর অনুরোধ পাঠিয়েছেন",friend_accept:"আপনার অনুরোধ গ্রহণ করেছেন",message:"আপনাকে মেসেজ পাঠিয়েছেন"}[n.type]||"";
+  say("🔔 "+name+" "+plain,true);
+  refreshBadges();
+  if(curPage==="notif")pageNotif();
+}
+
+async function pageNotif(){
+  $("page").innerHTML=`<div class="card"><h3 style="margin-top:0">নোটিফিকেশন</h3><div id="nlist"><p class="small">লোড হচ্ছে...</p></div></div>`;
+  const r=await sb.from("notifications").select("*").eq("user_id",me.id).order("created_at",{ascending:false}).limit(50);
+  if(r.error){$("nlist").innerHTML=`<p class="err">লোড হয়নি: ${esc(r.error.message)}</p>`;return;}
+  const list=r.data||[];
+  if(!list.length){$("nlist").innerHTML=`<p class="small">এখনো কোনো নোটিফিকেশন নেই।</p>`;return;}
+  const ids=[...new Set(list.map(n=>n.actor_id))];
+  const {data:profs}=await sb.from("profiles").select("id,full_name,avatar_url").in("id",ids);
+  const map={};(profs||[]).forEach(p=>map[p.id]=p);
+  $("nlist").innerHTML=list.map(n=>{
+    const p=map[n.actor_id]||{id:n.actor_id,full_name:"কেউ"};
+    return `<div class="person nt ${n.is_read?"":"unread"}" onclick="openNotif('${n.type}','${n.actor_id}')">
+      ${av(p,44)}<div style="flex:1">${notifText(n.type,p.full_name||"কেউ")}<div class="small">${new Date(n.created_at).toLocaleString("bn-BD")}</div></div></div>`;
+  }).join("");
+  await sb.from("notifications").update({is_read:true}).eq("user_id",me.id).eq("is_read",false).neq("type","message");
+  refreshBadges();
+}
+
+function openNotif(type,actor){
+  if(type==="friend_request")go("friends");
+  else if(type==="friend_accept")viewProfile(actor);
+  else if(type==="message")openChat(actor);
+  else go("me");
+}
+
+async function markMsgRead(uid){
+  await sb.from("notifications").update({is_read:true}).eq("user_id",me.id).eq("type","message").eq("actor_id",uid).eq("is_read",false);
+  refreshBadges();
 }
 
 /* ---------- হোম ও ফিড ---------- */
@@ -575,7 +692,6 @@ function subscribeMsgs(){
 function onNewMsg(m){
   if(!m||(m.receiver!==me.id&&m.sender!==me.id))return;
   if(curPage==="chatroom"&&(m.sender===chatUid||m.receiver===chatUid)){appendMsg(m);}
-  else if(m.receiver===me.id){say("💬 নতুন মেসেজ এসেছে। মেসেজ ট্যাবে দেখুন",true);}
 }
 
 async function pageChatList(){
@@ -606,6 +722,7 @@ function appendMsg(m){
 
 async function openChat(uid){
   curPage="chatroom"; chatUid=uid; setNav("chat"); say(""); shownMsg.clear();
+  markMsgRead(uid);
   $("page").innerHTML=`<p class="small" style="text-align:center">লোড হচ্ছে...</p>`;
   const {data:p}=await sb.from("profiles").select("id,full_name,avatar_url").eq("id",uid).maybeSingle();
   const prof=p||{id:uid,full_name:"ব্যবহারকারী"};
@@ -706,7 +823,7 @@ function makePC(){
   pc.onconnectionstatechange=()=>{
     if(!pc)return;
     const s=pc.connectionState;
-    if(s==="connected")$("callText").textContent="কল চলছে";
+    if(s==="connected"){ringStop();$("callText").textContent="কল চলছে";}
     else if(s==="failed"){say("সংযোগ হয়নি। নেটওয়ার্ক বদলে আবার চেষ্টা করুন");endCall(true);}
     else if(s==="disconnected")$("callText").textContent="সংযোগ দুর্বল...";
   };
@@ -727,6 +844,7 @@ async function startCall(video){
   const offer=await pc.createOffer();
   await pc.setLocalDescription(offer);
   showCallUI("কল করা হচ্ছে...");
+  ringStart(false);
   await sendSig(callPeer,"offer",{name:(myProfile&&myProfile.full_name)||"কেউ",video,sdp:{type:offer.type,sdp:offer.sdp}});
   callTimer=setTimeout(()=>{if(pc&&!remoteSet){say("কেউ কল ধরেনি");endCall(true);}},45000);
 }
@@ -738,7 +856,7 @@ async function onSig(m){
     pendingOffer=m; pendingIce=[];
     $("inText").textContent=`${m.name||"কেউ"} ${m.video?"ভিডিও":"ভয়েস"} কল করছেন`;
     $("inUI").classList.remove("hide");
-    if(navigator.vibrate)navigator.vibrate([300,200,300,200,300]);
+    ringStart(true);
   }
   else if(m.type==="ice"){
     if(pc&&pc.remoteDescription)pc.addIceCandidate(m.candidate).catch(()=>{});
@@ -746,6 +864,7 @@ async function onSig(m){
   }
   else if(m.type==="answer"){
     if(pc&&m.from===callPeer&&!remoteSet){
+      ringStop();
       await pc.setRemoteDescription(m.sdp);
       remoteSet=true;
       clearTimeout(callTimer);
@@ -757,7 +876,10 @@ async function onSig(m){
   else if(m.type==="reject"){say("কল বাতিল করা হয়েছে");cleanupCall();}
   else if(m.type==="busy"){say("বন্ধু অন্য কলে ব্যস্ত");cleanupCall();}
   else if(m.type==="hangup"){
-    if(pendingOffer&&pendingOffer.from===m.from){pendingOffer=null;pendingIce=[];$("inUI").classList.add("hide");say("মিসড কল");}
+    if(pendingOffer&&pendingOffer.from===m.from){
+      pendingOffer=null;pendingIce=[];ringStop();
+      $("inUI").classList.add("hide");say("মিসড কল");
+    }
     else if(pc&&m.from===callPeer){say("কল শেষ হয়েছে",true);cleanupCall();}
   }
 }
@@ -765,6 +887,7 @@ async function onSig(m){
 async function acceptCall(){
   const m=pendingOffer;
   if(!m)return;
+  ringStop();
   $("inUI").classList.add("hide");
   callPeer=m.from; callVideo=m.video;
   try{await prepareMedia(m.video);}
@@ -781,6 +904,7 @@ async function acceptCall(){
 }
 
 function rejectCall(){
+  ringStop();
   if(pendingOffer)sendSig(pendingOffer.from,"reject");
   pendingOffer=null; pendingIce=[];
   $("inUI").classList.add("hide");
@@ -792,6 +916,7 @@ function endCall(notify){
 }
 
 function cleanupCall(){
+  ringStop();
   clearTimeout(callTimer);
   if(pc){try{pc.close();}catch(e){} pc=null;}
   if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}
