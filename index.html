@@ -52,6 +52,12 @@ label.file{display:block;margin:8px 0 2px;font-size:14px;color:#444}
 .actions button.liked{color:#e0245e;font-weight:bold}
 .cm{background:#f0f2f5;border-radius:10px;padding:8px 10px;margin:6px 0;flex:1}
 .cmbox{margin-top:8px}
+.chatbox{height:calc(100vh - 330px);min-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:8px;background:#fff;border-radius:12px;margin-bottom:8px}
+.b{max-width:78%;padding:8px 12px;border-radius:14px;word-wrap:break-word;white-space:pre-wrap}
+.b.me{align-self:flex-end;background:#1877f2;color:#fff}
+.b.th{align-self:flex-start;background:#e4e6eb}
+.b img,.b video{max-width:100%;border-radius:10px;display:block;margin-bottom:4px}
+.b .t{font-size:11px;opacity:.7;margin-top:2px}
 </style>
 </head>
 <body>
@@ -96,6 +102,8 @@ const $=id=>document.getElementById(id);
 let mode="login", me=null, myProfile=null;
 let curPage="home", viewUid=null, lastQuery="";
 let feedCtx={el:"feed",uid:null};
+let chatUid=null, chan=null;
+const shownMsg=new Set();
 const openCm=new Set();
 const postText={};
 
@@ -139,6 +147,7 @@ async function doAuth(){
 }
 
 async function logout(){
+  if(chan){sb.removeChannel(chan);chan=null;}
   await sb.auth.signOut();
   me=null;myProfile=null;
   $("appView").classList.add("hide");
@@ -154,6 +163,7 @@ async function boot(){
   $("authView").classList.add("hide");
   $("appView").classList.remove("hide");
   if(!ok) say("প্রোফাইল লোড হয়নি। SQL ঠিকমতো চলেছে কিনা দেখুন।");
+  subscribeMsgs();
   go("home");
 }
 
@@ -189,10 +199,8 @@ function go(p){
   if(p==="home")pageHome();
   else if(p==="me")pageMe();
   else if(p==="friends")pageFriends();
-  else{
-    const t={chat:"মেসেজ",notif:"নোটিফিকেশন"}[p];
-    $("page").innerHTML=`<div class="card"><h3>${t}</h3><p class="small">এই অংশ পরের ধাপে যোগ হবে।</p></div>`;
-  }
+  else if(p==="chat")pageChatList();
+  else $("page").innerHTML=`<div class="card"><h3>নোটিফিকেশন</h3><p class="small">এই অংশ পরের ধাপে যোগ হবে।</p></div>`;
 }
 
 async function upload(file,folder){
@@ -389,8 +397,12 @@ async function viewProfile(uid){
   const fs=await getFriendships();
   const f=findF(fs,uid);
   let act=`<button class="btn" onclick="sendReq('${uid}')">বন্ধু যোগ করুন</button>`;
+  let msgBtn=`<button class="btn gray" onclick="say('আগে বন্ধু হতে হবে, তারপর মেসেজ করা যাবে')">💬 মেসেজ</button>`;
   if(f){
-    if(f.status==="accepted")act=`<span class="small">✔ বন্ধু</span> <button class="btn red" onclick="removeF('${f.id}')">বাদ দিন</button>`;
+    if(f.status==="accepted"){
+      act=`<span class="small">✔ বন্ধু</span> <button class="btn red" onclick="removeF('${f.id}')">বাদ দিন</button>`;
+      msgBtn=`<button class="btn" onclick="openChat('${uid}')">💬 মেসেজ</button>`;
+    }
     else if(f.requester===me.id)act=`<span class="small">অনুরোধ পাঠানো হয়েছে</span> <button class="btn red" onclick="removeF('${f.id}')">বাতিল</button>`;
     else act=`<button class="btn" onclick="acceptReq('${f.id}')">গ্রহণ করুন</button>`;
   }
@@ -402,9 +414,7 @@ async function viewProfile(uid){
     <div style="padding:8px 14px">
       <h2 style="margin:4px 0">${esc(p.full_name||"ব্যবহারকারী")}</h2>
       <p style="white-space:pre-wrap">${esc(p.bio||"বায়ো এখনো লেখা হয়নি")}</p>
-      <div class="row" style="flex-wrap:wrap">${act}
-        <button class="btn gray" onclick="say('চ্যাট পরের ধাপে আসছে')">💬 মেসেজ</button>
-      </div>
+      <div class="row" style="flex-wrap:wrap">${act}${msgBtn}</div>
     </div>
   </div>
   <h3 style="margin:14px 4px 6px">${esc(p.full_name||"")}-এর পোস্ট</h3>
@@ -478,6 +488,7 @@ async function loadFriends(){
 
   $("flist").innerHTML=`<div class="card"><h3 style="margin-top:0">আমার বন্ধু (${friends.length})</h3>`+
     (friends.length?friends.map(f=>{const p=other(f);return `<div class="person">${av(p,44)}<div class="name">${nameLink(p)}</div>
+      <button class="btn" onclick="openChat('${p.id}')">💬</button>
       <button class="btn red" onclick="removeF('${f.id}')">বাদ দিন</button></div>`;}).join(""):`<p class="small">এখনো কোনো বন্ধু নেই। ওপরে নাম দিয়ে খুঁজুন।</p>`)+
     (sent.length?`<p class="small">পাঠানো অনুরোধ: ${sent.length}টি অপেক্ষমাণ</p>`:"")+`</div>`;
 }
@@ -511,6 +522,99 @@ async function removeF(id){
   if(r.error){say("সম্ভব হয়নি: "+r.error.message);return;}
   say("");
   afterFriendChange();
+}
+
+/* ---------- মেসেজ ---------- */
+function subscribeMsgs(){
+  if(chan){sb.removeChannel(chan);chan=null;}
+  chan=sb.channel("msgs-"+me.id)
+    .on("postgres_changes",{event:"INSERT",schema:"public",table:"messages"},payload=>onNewMsg(payload.new))
+    .subscribe();
+}
+
+function onNewMsg(m){
+  if(!m||(m.receiver!==me.id&&m.sender!==me.id))return;
+  if(curPage==="chatroom"&&(m.sender===chatUid||m.receiver===chatUid)){appendMsg(m);}
+  else if(m.receiver===me.id){say("💬 নতুন মেসেজ এসেছে। মেসেজ ট্যাবে দেখুন",true);}
+}
+
+async function pageChatList(){
+  $("page").innerHTML=`<div class="card"><h3 style="margin-top:0">মেসেজ</h3><div id="clist"><p class="small">লোড হচ্ছে...</p></div></div>`;
+  const fs=(await getFriendships()).filter(f=>f.status==="accepted");
+  if(!fs.length){$("clist").innerHTML=`<p class="small">মেসেজ করতে আগে কাউকে বন্ধু বানান। <b class="lnk" style="color:#1877f2" onclick="go('friends')">বন্ধু ট্যাবে যান</b></p>`;return;}
+  const ids=fs.map(f=>f.requester===me.id?f.addressee:f.requester);
+  const {data}=await sb.from("profiles").select("id,full_name,avatar_url").in("id",ids);
+  $("clist").innerHTML=(data||[]).map(p=>`<div class="person">${av(p,48)}<div class="name">${esc(p.full_name||"ব্যবহারকারী")}</div><button class="btn" onclick="openChat('${p.id}')">চ্যাট</button></div>`).join("");
+}
+
+function msgHtml(m){
+  const mine=m.sender===me.id;
+  let media="";
+  if(m.media_url&&m.media_type==="image")media=`<img src="${esc(m.media_url)}">`;
+  if(m.media_url&&m.media_type==="video")media=`<video src="${esc(m.media_url)}" controls playsinline></video>`;
+  const time=new Date(m.created_at).toLocaleTimeString("bn-BD",{hour:"2-digit",minute:"2-digit"});
+  return `<div class="b ${mine?"me":"th"}">${media}${m.content?esc(m.content):""}<div class="t">${time}</div></div>`;
+}
+
+function appendMsg(m){
+  if(shownMsg.has(m.id))return;
+  shownMsg.add(m.id);
+  const box=$("chatbox"); if(!box)return;
+  box.insertAdjacentHTML("beforeend",msgHtml(m));
+  box.scrollTop=box.scrollHeight;
+}
+
+async function openChat(uid){
+  curPage="chatroom"; chatUid=uid; setNav("chat"); say(""); shownMsg.clear();
+  $("page").innerHTML=`<p class="small" style="text-align:center">লোড হচ্ছে...</p>`;
+  const {data:p}=await sb.from("profiles").select("id,full_name,avatar_url").eq("id",uid).maybeSingle();
+  const prof=p||{id:uid,full_name:"ব্যবহারকারী"};
+  $("page").innerHTML=`
+  <div class="row" style="margin-bottom:8px">
+    <button class="btn gray" onclick="go('chat')">←</button>
+    ${av(prof,40)}<b>${esc(prof.full_name||"")}</b>
+  </div>
+  <div id="chatbox" class="chatbox"></div>
+  <div class="row">
+    <label class="btn gray" style="padding:10px 12px;margin:0">📎<input id="mf" type="file" accept="image/*,video/*" class="hide" onchange="fileChosen()"></label>
+    <input id="mi" placeholder="মেসেজ লিখুন..." onkeydown="if(event.key==='Enter')sendMsg()">
+    <button id="sendBtn" class="btn" onclick="sendMsg()">পাঠান</button>
+  </div>`;
+  const r=await sb.from("messages").select("*")
+    .or(`and(sender.eq.${me.id},receiver.eq.${uid}),and(sender.eq.${uid},receiver.eq.${me.id})`)
+    .order("created_at",{ascending:true}).limit(200);
+  if(r.error){say("মেসেজ লোড হয়নি: "+r.error.message);return;}
+  (r.data||[]).forEach(appendMsg);
+}
+
+function fileChosen(){
+  const f=$("mf").files[0];
+  if(f)say("ফাইল বাছাই হয়েছে: "+f.name+" (এবার পাঠান চাপুন)",true);
+}
+
+async function sendMsg(){
+  const content=$("mi").value.trim();
+  const file=$("mf").files[0];
+  if(!content&&!file)return;
+  if(file&&file.size>25*1024*1024){say("ফাইল ২৫MB-এর বেশি হতে পারবে না");return;}
+  $("sendBtn").disabled=true;
+  try{
+    let media_url=null, media_type=null;
+    if(file){
+      say("ফাইল পাঠানো হচ্ছে...",true);
+      media_url=await upload(file,"chat");
+      media_type=file.type.startsWith("video")?"video":"image";
+    }
+    const r=await sb.from("messages").insert({receiver:chatUid,content:content||null,media_url,media_type}).select().maybeSingle();
+    if(r.error){
+      say(r.error.code==="42501"?"শুধু বন্ধুকে মেসেজ পাঠানো যায়":"পাঠানো যায়নি: "+r.error.message);
+      return;
+    }
+    $("mi").value=""; $("mf").value="";
+    say("");
+    if(r.data)appendMsg(r.data);
+  }catch(e){say("পাঠানো যায়নি: "+(e.message||e));}
+  finally{const b=$("sendBtn");if(b)b.disabled=false;}
 }
 
 boot();
