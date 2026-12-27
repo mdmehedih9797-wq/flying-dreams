@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flying Dreams</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{font-family:Arial,sans-serif;background:#f0f2f5;margin:0;padding:16px}
+.box{max-width:400px;margin:30px auto;background:#fff;padding:22px;border-radius:14px;box-shadow:0 2px 10px #0002}
+h1{color:#1877f2;text-align:center;margin:0 0 14px}
+input,button{width:100%;padding:13px;margin:6px 0;font-size:16px;border-radius:8px}
+input{border:1px solid #ccc}
+button{background:#1877f2;color:#fff;border:0;cursor:pointer}
+button:disabled{opacity:.6}
+.tabs{display:flex;gap:6px;margin-bottom:6px}
+.tabs button{background:#e4e6eb;color:#000}
+.tabs button.on{background:#1877f2;color:#fff}
+#msg{text-align:center;min-height:22px;margin:8px 0 0;font-size:15px}
+.err{color:#c00}
+.ok{color:#080}
+.hide{display:none}
+</style>
+</head>
+<body>
+<div class="box">
+<h1>Flying Dreams</h1>
+
+<div id="authView">
+  <div class="tabs">
+    <button id="tabLogin" class="on" onclick="setTab('login')">লগইন</button>
+    <button id="tabReg" onclick="setTab('reg')">রেজিস্টার</button>
+  </div>
+  <input id="name" class="hide" placeholder="আপনার নাম" autocomplete="name">
+  <input id="email" type="email" placeholder="ইমেইল" autocomplete="email">
+  <input id="pass" type="password" placeholder="পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)" autocomplete="current-password">
+  <button id="goBtn" onclick="go()">লগইন করুন</button>
+</div>
+
+<div id="homeView" class="hide">
+  <h2 id="hello"></h2>
+  <p>ধাপ ১ সফল! আপনি লগইন করেছেন।</p>
+  <button onclick="logout()">লগআউট</button>
+</div>
+
+<p id="msg"></p>
+</div>
+
+<script>
+const SUPABASE_URL="https://rfmjhgdxgffjheqtxzjq.supabase.co";
+const SUPABASE_KEY="sb_publishable_RKrbN_sz0S1LtkeRLN9vAQ_4yD2YIN2";
+const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const $=id=>document.getElementById(id);
+let mode="login";
+
+function say(t,ok){
+  const m=$("msg");
+  m.textContent=t;
+  m.className=ok?"ok":"err";
+}
+
+function bn(e){
+  const t=(e||"").toLowerCase();
+  if(t.includes("invalid login"))return "ইমেইল বা পাসওয়ার্ড ভুল";
+  if(t.includes("already registered"))return "এই ইমেইল আগেই রেজিস্টার করা";
+  if(t.includes("email not confirmed"))return "ইমেইল নিশ্চিত করা হয়নি";
+  if(t.includes("password"))return "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে";
+  if(t.includes("rate limit"))return "অনেকবার চেষ্টা হয়েছে, কিছুক্ষণ পরে আবার চেষ্টা করুন";
+  if(t.includes("valid email")||t.includes("invalid email"))return "সঠিক ইমেইল দিন";
+  return "সমস্যা: "+e;
+}
+
+function setTab(m){
+  mode=m;
+  $("name").classList.toggle("hide",m!=="reg");
+  $("tabLogin").classList.toggle("on",m==="login");
+  $("tabReg").classList.toggle("on",m==="reg");
+  $("goBtn").textContent=m==="login"?"লগইন করুন":"রেজিস্টার করুন";
+  $("pass").autocomplete=m==="login"?"current-password":"new-password";
+  say("");
+}
+
+async function go(){
+  const email=$("email").value.trim();
+  const password=$("pass").value;
+  const name=$("name").value.trim();
+
+  if(!email||!password){say("ইমেইল ও পাসওয়ার্ড দিন");return;}
+  if(mode==="reg"&&!name){say("আপনার নাম লিখুন");return;}
+  if(password.length<6){say("পাসওয়ার্ড কমপক্ষে ৬ অক্ষর দিন");return;}
+
+  $("goBtn").disabled=true;
+  say("অপেক্ষা করুন...",true);
+
+  try{
+    let r;
+    if(mode==="reg"){
+      r=await sb.auth.signUp({email,password,options:{data:{full_name:name,name:name}}});
+    }else{
+      r=await sb.auth.signInWithPassword({email,password});
+    }
+    if(r.error){say(bn(r.error.message));return;}
+    if(mode==="reg"&&!r.data.session){
+      say("রেজিস্টার হয়েছে। ইমেইল নিশ্চিত করে লগইন করুন।",true);
+      setTab("login");
+      return;
+    }
+    say("");
+    await show();
+  }catch(e){
+    say("ইন্টারনেট বা সংযোগে সমস্যা হয়েছে");
+  }finally{
+    $("goBtn").disabled=false;
+  }
+}
+
+async function show(){
+  const {data}=await sb.auth.getSession();
+  const s=data.session;
+  $("authView").classList.toggle("hide",!!s);
+  $("homeView").classList.toggle("hide",!s);
+  if(s){
+    const m=s.user.user_metadata||{};
+    $("hello").textContent="স্বাগতম, "+(m.full_name||m.name||s.user.email);
+  }
+}
+
+async function logout(){
+  await sb.auth.signOut();
+  say("");
+  await show();
+}
+
+document.addEventListener("keydown",e=>{
+  if(e.key==="Enter"&&!$("authView").classList.contains("hide"))go();
+});
+
+show();
+</script>
+</body>
+</html>
