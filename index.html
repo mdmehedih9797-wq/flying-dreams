@@ -94,6 +94,13 @@ label.file{display:block;margin:8px 0 2px;font-size:14px;color:#444}
   <input id="email" type="email" placeholder="ইমেইল">
   <input id="pass" type="password" placeholder="পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)">
   <button id="goBtn" class="btn" onclick="doAuth()">লগইন করুন</button>
+  <p class="small" style="text-align:center;margin:12px 0 0"><span class="lnk" style="color:#1877f2" onclick="forgotPass()">পাসওয়ার্ড ভুলে গেছেন?</span></p>
+</div>
+
+<div id="recView" class="box hide">
+  <h1>নতুন পাসওয়ার্ড</h1>
+  <input id="newPass" type="password" placeholder="নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)">
+  <button class="btn" style="width:100%" onclick="setNewPass()">পাসওয়ার্ড বদলান</button>
 </div>
 
 <div id="appView" class="hide">
@@ -140,12 +147,17 @@ label.file{display:block;margin:8px 0 2px;font-size:14px;color:#444}
 <script>
 const SUPABASE_URL="https://rfmjhgdxgffjheqtxzjq.supabase.co";
 const SUPABASE_KEY="sb_publishable_RKrbN_sz0S1LtkeRLN9vAQ_4yD2YIN2";
+let recovering=location.hash.includes("type=recovery");
 const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+sb.auth.onAuthStateChange((event)=>{
+  if(event==="PASSWORD_RECOVERY"){recovering=true;showRec();}
+});
 const $=id=>document.getElementById(id);
 let mode="login", me=null, myProfile=null;
 let curPage="home", viewUid=null, lastQuery="";
 let feedCtx={el:"feed",uid:null};
 let chatUid=null, chan=null, nch=null;
+let myBlocks=new Set();
 const shownMsg=new Set();
 const openCm=new Set();
 const postText={};
@@ -252,7 +264,47 @@ async function boot(){
   subscribeCalls();
   subscribeNotifs();
   refreshBadges();
+  await loadBlocks();
+  if(recovering){showRec();return;}
   go("home");
+}
+
+function showRec(){
+  $("authView").classList.add("hide");
+  $("appView").classList.add("hide");
+  $("recView").classList.remove("hide");
+}
+
+async function forgotPass(){
+  let email=$("email").value.trim();
+  if(!email)email=(prompt("আপনার ইমেইল লিখুন")||"").trim();
+  if(!email)return;
+  say("অপেক্ষা করুন...",true);
+  const r=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});
+  if(r.error){say(bn(r.error.message));return;}
+  say("রিসেট লিংক ইমেইলে পাঠানো হয়েছে (স্প্যাম ফোল্ডারও দেখুন)",true);
+}
+
+async function setNewPass(){
+  const p=$("newPass").value;
+  if(p.length<6){say("পাসওয়ার্ড কমপক্ষে ৬ অক্ষর দিন");return;}
+  const r=await sb.auth.updateUser({password:p});
+  if(r.error){say(bn(r.error.message));return;}
+  recovering=false;
+  $("newPass").value="";
+  $("recView").classList.add("hide");
+  say("পাসওয়ার্ড বদলানো হয়েছে ✔",true);
+  history.replaceState(null,"",location.pathname);
+  await boot();
+}
+
+async function changePass(){
+  const p=$("cpPass").value;
+  if(p.length<6){say("পাসওয়ার্ড কমপক্ষে ৬ অক্ষর দিন");return;}
+  const r=await sb.auth.updateUser({password:p});
+  if(r.error){say(bn(r.error.message));return;}
+  $("cpPass").value="";
+  say("পাসওয়ার্ড বদলানো হয়েছে ✔",true);
 }
 
 async function ensureProfile(){
@@ -381,6 +433,7 @@ function pageHome(){
   <div class="card">
     <div class="row">${av(myProfile,42)}<textarea id="pText" rows="2" placeholder="আপনার মনে কী আছে?"></textarea></div>
     <input id="pFile" type="file" accept="image/*">
+    <select id="pVis" style="width:100%;padding:10px;margin:6px 0;border-radius:10px;border:1px solid #ccd0d5;font-size:16px;background:#fff"><option value="public">🌍 সবাই দেখবে</option><option value="friends">🔒 শুধু বন্ধু দেখবে</option></select>
     <button id="pBtn" class="btn" onclick="makePost()" style="width:100%">পোস্ট করুন</button>
   </div>
   <div id="feed"><p class="small" style="text-align:center">লোড হচ্ছে...</p></div>`;
@@ -395,7 +448,7 @@ async function makePost(){
   try{
     let image_url=null;
     if(file)image_url=await upload(file,"post");
-    const r=await sb.from("posts").insert({content:text,image_url});
+    const r=await sb.from("posts").insert({content:text,image_url,visibility:$("pVis").value});
     if(r.error)throw r.error;
     say("");
     pageHome();
@@ -440,8 +493,8 @@ async function loadFeed(el,uid){
     }).join("");
     return `<div class="card">
       <div class="row">${av(a,40)}
-        <div>${nameLink(a)}<div class="small">${new Date(p.created_at).toLocaleString("bn-BD")}</div></div>
-        ${p.user_id===me.id?`<button class="del" onclick="delPost('${p.id}')">মুছুন</button>`:""}
+        <div>${nameLink(a)}<div class="small">${new Date(p.created_at).toLocaleString("bn-BD")}${p.visibility==="friends"?" · 🔒 বন্ধু":""}</div></div>
+        ${p.user_id===me.id?`<button class="del" onclick="delPost('${p.id}')">মুছুন</button>`:`<button class="del" style="color:#65676b" onclick="reportItem('${p.user_id}','${p.id}')">⚑ রিপোর্ট</button>`}
       </div>
       ${p.content?`<p style="white-space:pre-wrap">${esc(p.content)}</p>`:""}
       ${p.image_url?`<img class="post-img" src="${esc(p.image_url)}">`:""}
@@ -527,9 +580,16 @@ function pageMe(){
     <label class="file">কভার ছবি</label><input id="eCov" type="file" accept="image/*">
     <button id="eBtn" class="btn" onclick="saveProfile()" style="width:100%;margin-top:8px">সেভ করুন</button>
   </div>
+  <div class="card">
+    <h3 style="margin-top:0">পাসওয়ার্ড বদলান</h3>
+    <input id="cpPass" type="password" placeholder="নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)">
+    <button class="btn" onclick="changePass()" style="width:100%">পাসওয়ার্ড বদলান</button>
+  </div>
+  <div id="blkbox"></div>
   <h3 style="margin:14px 4px 6px">আমার পোস্ট</h3>
   <div id="feed"></div>`;
   loadFeed("feed",me.id);
+  loadBlockedList();
 }
 
 async function saveProfile(){
@@ -560,6 +620,7 @@ async function viewProfile(uid){
   if(!p){$("page").innerHTML=`<div class="card">প্রোফাইল পাওয়া যায়নি।</div>`;return;}
   const fs=await getFriendships();
   const f=findF(fs,uid);
+  const isBlocked=myBlocks.has(uid);
   let act=`<button class="btn" onclick="sendReq('${uid}')">বন্ধু যোগ করুন</button>`;
   let msgBtn=`<button class="btn gray" onclick="say('আগে বন্ধু হতে হবে, তারপর মেসেজ করা যাবে')">💬 মেসেজ</button>`;
   if(f){
@@ -578,7 +639,7 @@ async function viewProfile(uid){
     <div style="padding:8px 14px">
       <h2 style="margin:4px 0">${esc(p.full_name||"ব্যবহারকারী")}</h2>
       <p style="white-space:pre-wrap">${esc(p.bio||"বায়ো এখনো লেখা হয়নি")}</p>
-      <div class="row" style="flex-wrap:wrap">${act}${msgBtn}</div>
+      <div class="row" style="flex-wrap:wrap">${isBlocked?`<button class="btn gray" onclick="unblockUser('${uid}')">আনব্লক করুন</button>`:`${act}${msgBtn}<button class="btn red" onclick="blockUser('${uid}')">🚫 ব্লক</button><button class="btn red" onclick="reportItem('${uid}',null)">⚑ রিপোর্ট</button>`}</div>
     </div>
   </div>
   <h3 style="margin:14px 4px 6px">${esc(p.full_name||"")}-এর পোস্ট</h3>
@@ -619,6 +680,7 @@ async function searchUsers(){
   if(r.error){say("খোঁজা যায়নি: "+r.error.message);return;}
   say("");
   const fs=await getFriendships();
+  r.data=r.data.filter(p=>!myBlocks.has(p.id));
   if(!r.data.length){$("sres").innerHTML=`<p class="small">কাউকে পাওয়া যায়নি।</p>`;return;}
   $("sres").innerHTML=r.data.map(p=>{
     const f=findF(fs,p.id);
@@ -686,6 +748,49 @@ async function removeF(id){
   if(r.error){say("সম্ভব হয়নি: "+r.error.message);return;}
   say("");
   afterFriendChange();
+}
+
+/* ---------- ব্লক ও রিপোর্ট ---------- */
+async function loadBlocks(){
+  const r=await sb.from("blocks").select("blocked");
+  myBlocks=new Set((r.data||[]).map(x=>x.blocked));
+}
+
+async function blockUser(uid){
+  if(!confirm("এই ব্যবহারকারীকে ব্লক করবেন? বন্ধুত্ব ও চ্যাট বন্ধ হয়ে যাবে।"))return;
+  const r=await sb.from("blocks").insert({blocked:uid});
+  if(r.error&&r.error.code!=="23505"){say("ব্লক হয়নি: "+r.error.message);return;}
+  myBlocks.add(uid);
+  const fs=await getFriendships();
+  const f=findF(fs,uid);
+  if(f)await sb.from("friendships").delete().eq("id",f.id);
+  say("ব্লক করা হয়েছে",true);
+  viewProfile(uid);
+}
+
+async function unblockUser(uid){
+  const r=await sb.from("blocks").delete().eq("blocked",uid).eq("blocker",me.id);
+  if(r.error){say("আনব্লক হয়নি: "+r.error.message);return;}
+  myBlocks.delete(uid);
+  say("আনব্লক করা হয়েছে",true);
+  if(curPage==="me")pageMe();else viewProfile(uid);
+}
+
+async function reportItem(uid,postId){
+  const reason=(prompt("কী সমস্যা? সংক্ষেপে লিখুন")||"").trim();
+  if(!reason)return;
+  const r=await sb.from("reports").insert({target_user:uid,post_id:postId,reason});
+  if(r.error){say("রিপোর্ট যায়নি: "+r.error.message);return;}
+  say("রিপোর্ট পাঠানো হয়েছে। ধন্যবাদ",true);
+}
+
+async function loadBlockedList(){
+  const box=$("blkbox"); if(!box)return;
+  const ids=[...myBlocks];
+  if(!ids.length){box.innerHTML="";return;}
+  const {data}=await sb.from("profiles").select("id,full_name,avatar_url").in("id",ids);
+  box.innerHTML=`<div class="card"><h3 style="margin-top:0">ব্লক করা ব্যবহারকারী (${ids.length})</h3>`+
+    (data||[]).map(p=>`<div class="person">${av(p,40)}<div class="name">${esc(p.full_name||"ব্যবহারকারী")}</div><button class="btn gray" onclick="unblockUser('${p.id}')">আনব্লক</button></div>`).join("")+`</div>`;
 }
 
 /* ---------- মেসেজ ---------- */
