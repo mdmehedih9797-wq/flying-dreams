@@ -7,67 +7,90 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 *{box-sizing:border-box}
-body{font-family:Arial,sans-serif;background:#f0f2f5;margin:0;padding:16px}
+body{font-family:Arial,sans-serif;background:#f0f2f5;margin:0;color:#222}
+button,input,textarea{font-size:16px;border-radius:8px;font-family:inherit}
+.btn{background:#1877f2;color:#fff;border:0;padding:11px 16px;cursor:pointer}
+.btn:disabled{opacity:.6}
+.btn.gray{background:#e4e6eb;color:#222}
+input,textarea{width:100%;padding:12px;margin:6px 0;border:1px solid #ccc}
+.hide{display:none!important}
+#msg{text-align:center;min-height:22px;margin:8px 0}
+.err{color:#c00}.ok{color:#080}
 .box{max-width:400px;margin:30px auto;background:#fff;padding:22px;border-radius:14px;box-shadow:0 2px 10px #0002}
-h1{color:#1877f2;text-align:center;margin:0 0 14px}
-input,button{width:100%;padding:13px;margin:6px 0;font-size:16px;border-radius:8px}
-input{border:1px solid #ccc}
-button{background:#1877f2;color:#fff;border:0;cursor:pointer}
-button:disabled{opacity:.6}
+.box h1{color:#1877f2;text-align:center;margin:0 0 14px}
 .tabs{display:flex;gap:6px;margin-bottom:6px}
-.tabs button{background:#e4e6eb;color:#000}
+.tabs button{flex:1;background:#e4e6eb;color:#000;border:0;padding:12px}
 .tabs button.on{background:#1877f2;color:#fff}
-#msg{text-align:center;min-height:22px;margin:8px 0 0;font-size:15px}
-.err{color:#c00}
-.ok{color:#080}
-.hide{display:none}
+.box>div>button.btn,#goBtn{width:100%}
+header{position:sticky;top:0;z-index:5;background:#1877f2;color:#fff;display:flex;align-items:center;justify-content:space-between;padding:10px 14px}
+.logo{display:flex;align-items:center;gap:8px;font-size:21px;font-weight:bold}
+header button{background:#fff3;color:#fff;border:0;padding:8px 12px;cursor:pointer}
+main{max-width:600px;margin:0 auto;padding:10px 10px 90px}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;display:flex;border-top:1px solid #ddd;z-index:5}
+nav button{flex:1;background:none;border:0;padding:8px 2px;font-size:11px;color:#65676b;cursor:pointer}
+nav button span{display:block;font-size:22px}
+nav button.on{color:#1877f2;font-weight:bold}
+.card{background:#fff;border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px #0002}
+.row{display:flex;gap:10px;align-items:center}
+.av{border-radius:50%;object-fit:cover;background:#1877f2;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;flex-shrink:0}
+.post-img{width:100%;border-radius:8px;margin-top:8px;max-height:420px;object-fit:cover}
+.small{color:#65676b;font-size:13px}
+.cover{height:150px;border-radius:12px;background:#9ab8e8 center/cover no-repeat}
+.pav{margin:-45px 0 0 14px;border:4px solid #fff}
+.del{background:none;border:0;color:#c00;cursor:pointer;margin-left:auto}
+label.file{display:block;margin:8px 0 2px;font-size:14px;color:#444}
 </style>
 </head>
 <body>
-<div class="box">
-<h1>Flying Dreams</h1>
 
-<div id="authView">
+<div id="authView" class="box">
+  <h1>✈ Flying Dreams</h1>
   <div class="tabs">
     <button id="tabLogin" class="on" onclick="setTab('login')">লগইন</button>
     <button id="tabReg" onclick="setTab('reg')">রেজিস্টার</button>
   </div>
-  <input id="name" class="hide" placeholder="আপনার নাম" autocomplete="name">
-  <input id="email" type="email" placeholder="ইমেইল" autocomplete="email">
-  <input id="pass" type="password" placeholder="পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)" autocomplete="current-password">
-  <button id="goBtn" onclick="go()">লগইন করুন</button>
+  <input id="name" class="hide" placeholder="আপনার নাম">
+  <input id="email" type="email" placeholder="ইমেইল">
+  <input id="pass" type="password" placeholder="পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)">
+  <button id="goBtn" class="btn" onclick="doAuth()">লগইন করুন</button>
 </div>
 
-<div id="homeView" class="hide">
-  <h2 id="hello"></h2>
-  <p>ধাপ ১ সফল! আপনি লগইন করেছেন।</p>
-  <button onclick="logout()">লগআউট</button>
+<div id="appView" class="hide">
+  <header>
+    <div class="logo">
+      <svg width="30" height="30" viewBox="0 0 24 24" fill="#fff"><path d="M2 21l21-9L2 3v7l15 2-15 2z"/></svg>
+      Flying Dreams
+    </div>
+    <button onclick="logout()">লগআউট</button>
+  </header>
+  <main id="page"></main>
+  <nav>
+    <button id="n-home" onclick="go('home')"><span>🏠</span>হোম</button>
+    <button id="n-friends" onclick="go('friends')"><span>👥</span>বন্ধু</button>
+    <button id="n-chat" onclick="go('chat')"><span>💬</span>মেসেজ</button>
+    <button id="n-notif" onclick="go('notif')"><span>🔔</span>নোটিফিকেশন</button>
+    <button id="n-me" onclick="go('me')"><span>👤</span>প্রোফাইল</button>
+  </nav>
 </div>
 
 <p id="msg"></p>
-</div>
 
 <script>
 const SUPABASE_URL="https://rfmjhgdxgffjheqtxzjq.supabase.co";
 const SUPABASE_KEY="sb_publishable_RKrbN_sz0S1LtkeRLN9vAQ_4yD2YIN2";
 const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const $=id=>document.getElementById(id);
-let mode="login";
+let mode="login", me=null, myProfile=null;
 
-function say(t,ok){
-  const m=$("msg");
-  m.textContent=t;
-  m.className=ok?"ok":"err";
-}
-
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function say(t,ok){const m=$("msg");m.textContent=t;m.className=ok?"ok":"err";}
 function bn(e){
   const t=(e||"").toLowerCase();
   if(t.includes("invalid login"))return "ইমেইল বা পাসওয়ার্ড ভুল";
   if(t.includes("already registered"))return "এই ইমেইল আগেই রেজিস্টার করা";
   if(t.includes("email not confirmed"))return "ইমেইল নিশ্চিত করা হয়নি";
   if(t.includes("password"))return "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে";
-  if(t.includes("rate limit"))return "অনেকবার চেষ্টা হয়েছে, কিছুক্ষণ পরে আবার চেষ্টা করুন";
-  if(t.includes("valid email")||t.includes("invalid email"))return "সঠিক ইমেইল দিন";
+  if(t.includes("rate limit"))return "অনেকবার চেষ্টা হয়েছে, একটু পরে আবার চেষ্টা করুন";
   return "সমস্যা: "+e;
 }
 
@@ -77,66 +100,178 @@ function setTab(m){
   $("tabLogin").classList.toggle("on",m==="login");
   $("tabReg").classList.toggle("on",m==="reg");
   $("goBtn").textContent=m==="login"?"লগইন করুন":"রেজিস্টার করুন";
-  $("pass").autocomplete=m==="login"?"current-password":"new-password";
   say("");
 }
 
-async function go(){
-  const email=$("email").value.trim();
-  const password=$("pass").value;
-  const name=$("name").value.trim();
-
+async function doAuth(){
+  const email=$("email").value.trim(), password=$("pass").value, name=$("name").value.trim();
   if(!email||!password){say("ইমেইল ও পাসওয়ার্ড দিন");return;}
   if(mode==="reg"&&!name){say("আপনার নাম লিখুন");return;}
   if(password.length<6){say("পাসওয়ার্ড কমপক্ষে ৬ অক্ষর দিন");return;}
-
-  $("goBtn").disabled=true;
-  say("অপেক্ষা করুন...",true);
-
+  $("goBtn").disabled=true; say("অপেক্ষা করুন...",true);
   try{
     let r;
-    if(mode==="reg"){
-      r=await sb.auth.signUp({email,password,options:{data:{full_name:name,name:name}}});
-    }else{
-      r=await sb.auth.signInWithPassword({email,password});
-    }
+    if(mode==="reg") r=await sb.auth.signUp({email,password,options:{data:{full_name:name,name:name}}});
+    else r=await sb.auth.signInWithPassword({email,password});
     if(r.error){say(bn(r.error.message));return;}
-    if(mode==="reg"&&!r.data.session){
-      say("রেজিস্টার হয়েছে। ইমেইল নিশ্চিত করে লগইন করুন।",true);
-      setTab("login");
-      return;
-    }
+    if(mode==="reg"&&!r.data.session){say("রেজিস্টার হয়েছে। ইমেইল নিশ্চিত করে লগইন করুন।",true);setTab("login");return;}
     say("");
-    await show();
-  }catch(e){
-    say("ইন্টারনেট বা সংযোগে সমস্যা হয়েছে");
-  }finally{
-    $("goBtn").disabled=false;
-  }
-}
-
-async function show(){
-  const {data}=await sb.auth.getSession();
-  const s=data.session;
-  $("authView").classList.toggle("hide",!!s);
-  $("homeView").classList.toggle("hide",!s);
-  if(s){
-    const m=s.user.user_metadata||{};
-    $("hello").textContent="স্বাগতম, "+(m.full_name||m.name||s.user.email);
-  }
+    await boot();
+  }catch(e){say("সংযোগে সমস্যা হয়েছে");}
+  finally{$("goBtn").disabled=false;}
 }
 
 async function logout(){
   await sb.auth.signOut();
+  me=null;myProfile=null;
+  $("appView").classList.add("hide");
+  $("authView").classList.remove("hide");
   say("");
-  await show();
 }
 
-document.addEventListener("keydown",e=>{
-  if(e.key==="Enter"&&!$("authView").classList.contains("hide"))go();
-});
+async function boot(){
+  const {data}=await sb.auth.getSession();
+  if(!data.session){$("authView").classList.remove("hide");$("appView").classList.add("hide");return;}
+  me=data.session.user;
+  const ok=await ensureProfile();
+  $("authView").classList.add("hide");
+  $("appView").classList.remove("hide");
+  if(!ok) say("প্রোফাইল লোড হয়নি। SQL ঠিকমতো চলেছে কিনা দেখুন।");
+  go("home");
+}
 
-show();
+async function ensureProfile(){
+  const meta=me.user_metadata||{};
+  let {data,error}=await sb.from("profiles").select("*").eq("id",me.id).maybeSingle();
+  if(error){console.log(error);return false;}
+  if(!data){
+    const ins=await sb.from("profiles").insert({id:me.id,full_name:meta.full_name||meta.name||me.email}).select().maybeSingle();
+    if(ins.error){console.log(ins.error);return false;}
+    data=ins.data;
+  }
+  myProfile=data;
+  return true;
+}
+
+function av(p,size){
+  const n=(p&&p.full_name)||"?";
+  if(p&&p.avatar_url)return `<img class="av" style="width:${size}px;height:${size}px" src="${esc(p.avatar_url)}">`;
+  return `<div class="av" style="width:${size}px;height:${size}px;font-size:${Math.round(size/2)}px">${esc(n.charAt(0))}</div>`;
+}
+
+function go(p){
+  ["home","friends","chat","notif","me"].forEach(k=>$("n-"+k).classList.toggle("on",k===p));
+  say("");
+  if(p==="home")pageHome();
+  else if(p==="me")pageMe();
+  else{
+    const t={friends:"বন্ধু",chat:"মেসেজ",notif:"নোটিফিকেশন"}[p];
+    $("page").innerHTML=`<div class="card"><h3>${t}</h3><p class="small">এই অংশ পরের ধাপে যোগ হবে।</p></div>`;
+  }
+}
+
+async function upload(file,folder){
+  const ext=(file.name.split(".").pop()||"jpg").toLowerCase().replace(/[^a-z0-9]/g,"");
+  const path=`${me.id}/${folder}-${Date.now()}.${ext}`;
+  const r=await sb.storage.from("media").upload(path,file,{upsert:true,contentType:file.type});
+  if(r.error)throw r.error;
+  return sb.storage.from("media").getPublicUrl(path).data.publicUrl;
+}
+
+function pageHome(){
+  $("page").innerHTML=`
+  <div class="card">
+    <div class="row">${av(myProfile,42)}<textarea id="pText" rows="2" placeholder="আপনার মনে কী আছে?"></textarea></div>
+    <input id="pFile" type="file" accept="image/*">
+    <button id="pBtn" class="btn" onclick="makePost()" style="width:100%">পোস্ট করুন</button>
+  </div>
+  <div id="feed"><p class="small" style="text-align:center">লোড হচ্ছে...</p></div>`;
+  loadFeed();
+}
+
+async function makePost(){
+  const text=$("pText").value.trim(), file=$("pFile").files[0];
+  if(!text&&!file){say("কিছু লিখুন বা ছবি দিন");return;}
+  if(file&&file.size>5*1024*1024){say("ছবি ৫MB-এর বেশি হতে পারবে না");return;}
+  $("pBtn").disabled=true; say("পোস্ট হচ্ছে...",true);
+  try{
+    let image_url=null;
+    if(file)image_url=await upload(file,"post");
+    const r=await sb.from("posts").insert({content:text,image_url});
+    if(r.error)throw r.error;
+    say("");
+    pageHome();
+  }catch(e){say("পোস্ট হয়নি: "+(e.message||e));$("pBtn").disabled=false;}
+}
+
+async function loadFeed(){
+  const {data:posts,error}=await sb.from("posts").select("*").order("created_at",{ascending:false}).limit(50);
+  if(error){$("feed").innerHTML=`<p class="err">ফিড লোড হয়নি: ${esc(error.message)}</p>`;return;}
+  if(!posts.length){$("feed").innerHTML=`<div class="card small" style="text-align:center">এখনো কোনো পোস্ট নেই। প্রথম পোস্টটি আপনি করুন!</div>`;return;}
+  const ids=[...new Set(posts.map(p=>p.user_id))];
+  const {data:profs}=await sb.from("profiles").select("id,full_name,avatar_url").in("id",ids);
+  const map={};(profs||[]).forEach(p=>map[p.id]=p);
+  $("feed").innerHTML=posts.map(p=>{
+    const a=map[p.user_id]||{full_name:"অজানা"};
+    return `<div class="card">
+      <div class="row">${av(a,40)}
+        <div><b>${esc(a.full_name||"ব্যবহারকারী")}</b><div class="small">${new Date(p.created_at).toLocaleString("bn-BD")}</div></div>
+        ${p.user_id===me.id?`<button class="del" onclick="delPost('${p.id}')">মুছুন</button>`:""}
+      </div>
+      ${p.content?`<p style="white-space:pre-wrap">${esc(p.content)}</p>`:""}
+      ${p.image_url?`<img class="post-img" src="${esc(p.image_url)}">`:""}
+    </div>`;
+  }).join("");
+}
+
+async function delPost(id){
+  if(!confirm("পোস্টটি মুছবেন?"))return;
+  const r=await sb.from("posts").delete().eq("id",id);
+  if(r.error){say("মোছা হয়নি: "+r.error.message);return;}
+  loadFeed();
+}
+
+function pageMe(){
+  const p=myProfile||{};
+  $("page").innerHTML=`
+  <div class="card" style="padding:0 0 14px">
+    <div class="cover" style="${p.cover_url?`background-image:url('${esc(p.cover_url)}')`:""}"></div>
+    <div class="pav">${av(p,90)}</div>
+    <div style="padding:8px 14px">
+      <h2 style="margin:4px 0">${esc(p.full_name||"")}</h2>
+      <div class="small">${esc(me.email)}</div>
+      <p style="white-space:pre-wrap">${esc(p.bio||"বায়ো এখনো লেখা হয়নি")}</p>
+    </div>
+  </div>
+  <div class="card">
+    <h3>প্রোফাইল এডিট</h3>
+    <input id="eName" placeholder="নাম" value="${esc(p.full_name||"")}">
+    <textarea id="eBio" rows="3" placeholder="আপনার সম্পর্কে লিখুন">${esc(p.bio||"")}</textarea>
+    <label class="file">প্রোফাইল ছবি</label><input id="eAv" type="file" accept="image/*">
+    <label class="file">কভার ছবি</label><input id="eCov" type="file" accept="image/*">
+    <button id="eBtn" class="btn" onclick="saveProfile()" style="width:100%;margin-top:8px">সেভ করুন</button>
+  </div>`;
+}
+
+async function saveProfile(){
+  const full_name=$("eName").value.trim(), bio=$("eBio").value.trim();
+  const fa=$("eAv").files[0], fc=$("eCov").files[0];
+  if(!full_name){say("নাম খালি রাখা যাবে না");return;}
+  if((fa&&fa.size>5*1024*1024)||(fc&&fc.size>5*1024*1024)){say("ছবি ৫MB-এর বেশি হতে পারবে না");return;}
+  $("eBtn").disabled=true; say("সেভ হচ্ছে...",true);
+  try{
+    const upd={full_name,bio};
+    if(fa)upd.avatar_url=await upload(fa,"avatar");
+    if(fc)upd.cover_url=await upload(fc,"cover");
+    const r=await sb.from("profiles").update(upd).eq("id",me.id).select().maybeSingle();
+    if(r.error)throw r.error;
+    myProfile=r.data||{...myProfile,...upd};
+    say("সেভ হয়েছে ✔",true);
+    pageMe();
+  }catch(e){say("সেভ হয়নি: "+(e.message||e));$("eBtn").disabled=false;}
+}
+
+boot();
 </script>
 </body>
 </html>
