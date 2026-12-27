@@ -12,6 +12,8 @@ button,input,textarea{font-size:16px;border-radius:8px;font-family:inherit}
 .btn{background:#1877f2;color:#fff;border:0;padding:11px 16px;cursor:pointer}
 .btn.gray{background:#e4e6eb;color:#222}
 .btn.red{background:#e4e6eb;color:#c00}
+.btn.green{background:#22a559}
+.btn.danger{background:#d93025}
 .btn:disabled{opacity:.6}
 input,textarea{width:100%;padding:12px;margin:6px 0;border:1px solid #ccc}
 .hide{display:none!important}
@@ -58,6 +60,18 @@ label.file{display:block;margin:8px 0 2px;font-size:14px;color:#444}
 .b.th{align-self:flex-start;background:#e4e6eb}
 .b img,.b video{max-width:100%;border-radius:10px;display:block;margin-bottom:4px}
 .b .t{font-size:11px;opacity:.7;margin-top:2px}
+#callUI{position:fixed;top:0;left:0;right:0;bottom:0;background:#111;z-index:50;display:flex;flex-direction:column}
+#remoteV{flex:1;width:100%;min-height:0;object-fit:cover;background:#000}
+#localV{position:absolute;top:56px;right:12px;width:110px;border-radius:10px;background:#333;object-fit:cover}
+#callText{position:absolute;top:14px;left:0;right:0;text-align:center;color:#fff;font-size:18px;text-shadow:0 1px 3px #000}
+#callBar{display:flex;justify-content:center;gap:18px;padding:16px;background:#111}
+#callBar button{width:62px;height:62px;border-radius:50%;border:0;font-size:26px;cursor:pointer;background:#333;color:#fff}
+#callBar button.off{background:#777}
+#callBar button.end{background:#d93025}
+#inUI{position:fixed;top:0;left:0;right:0;bottom:0;background:#000b;z-index:60;display:flex;align-items:center;justify-content:center}
+#inUI .in{background:#fff;border-radius:16px;padding:24px;width:min(320px,90%);text-align:center}
+#inUI .in h3{margin:0 0 18px}
+#inUI .in .row{justify-content:center}
 </style>
 </head>
 <body>
@@ -90,6 +104,27 @@ label.file{display:block;margin:8px 0 2px;font-size:14px;color:#444}
     <button id="n-notif" onclick="go('notif')"><span>🔔</span>নোটিফিকেশন</button>
     <button id="n-me" onclick="go('me')"><span>👤</span>প্রোফাইল</button>
   </nav>
+</div>
+
+<div id="callUI" class="hide">
+  <video id="remoteV" autoplay playsinline></video>
+  <video id="localV" autoplay playsinline muted></video>
+  <div id="callText"></div>
+  <div id="callBar">
+    <button id="micBtn" onclick="toggleMic()">🎤</button>
+    <button id="camBtn" onclick="toggleCam()">📷</button>
+    <button class="end" onclick="endCall(true)">📞</button>
+  </div>
+</div>
+
+<div id="inUI" class="hide">
+  <div class="in">
+    <h3 id="inText"></h3>
+    <div class="row">
+      <button class="btn green" onclick="acceptCall()">গ্রহণ</button>
+      <button class="btn danger" onclick="rejectCall()">বাতিল</button>
+    </div>
+  </div>
 </div>
 
 <p id="msg"></p>
@@ -147,7 +182,11 @@ async function doAuth(){
 }
 
 async function logout(){
+  cleanupCall();
   if(chan){sb.removeChannel(chan);chan=null;}
+  if(inCh){sb.removeChannel(inCh);inCh=null;}
+  Object.values(outCh).forEach(p=>p.then(c=>sb.removeChannel(c)));
+  outCh={};
   await sb.auth.signOut();
   me=null;myProfile=null;
   $("appView").classList.add("hide");
@@ -164,6 +203,7 @@ async function boot(){
   $("appView").classList.remove("hide");
   if(!ok) say("প্রোফাইল লোড হয়নি। SQL ঠিকমতো চলেছে কিনা দেখুন।");
   subscribeMsgs();
+  subscribeCalls();
   go("home");
 }
 
@@ -572,7 +612,9 @@ async function openChat(uid){
   $("page").innerHTML=`
   <div class="row" style="margin-bottom:8px">
     <button class="btn gray" onclick="go('chat')">←</button>
-    ${av(prof,40)}<b>${esc(prof.full_name||"")}</b>
+    ${av(prof,40)}<b style="flex:1">${esc(prof.full_name||"")}</b>
+    <button class="btn gray" onclick="startCall(false)">📞</button>
+    <button class="btn gray" onclick="startCall(true)">🎥</button>
   </div>
   <div id="chatbox" class="chatbox"></div>
   <div class="row">
@@ -615,6 +657,161 @@ async function sendMsg(){
     if(r.data)appendMsg(r.data);
   }catch(e){say("পাঠানো যায়নি: "+(e.message||e));}
   finally{const b=$("sendBtn");if(b)b.disabled=false;}
+}
+
+/* ---------- ভয়েস ও ভিডিও কল ---------- */
+const ICE={iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}]};
+let pc=null, localStream=null, callPeer=null, pendingOffer=null, pendingIce=[];
+let callTimer=null, inCh=null, outCh={}, callVideo=false, remoteSet=false;
+
+function subscribeCalls(){
+  if(inCh){sb.removeChannel(inCh);inCh=null;}
+  inCh=sb.channel("calls-"+me.id,{config:{broadcast:{self:false}}})
+    .on("broadcast",{event:"sig"},({payload})=>onSig(payload))
+    .subscribe();
+}
+
+function getOut(peer){
+  if(!outCh[peer]){
+    outCh[peer]=new Promise(res=>{
+      const ch=sb.channel("calls-"+peer,{config:{broadcast:{self:false}}});
+      ch.subscribe(s=>{if(s==="SUBSCRIBED")res(ch);});
+    });
+  }
+  return outCh[peer];
+}
+
+async function sendSig(peer,type,data){
+  try{
+    const ch=await getOut(peer);
+    await ch.send({type:"broadcast",event:"sig",payload:{type,from:me.id,...(data||{})}});
+  }catch(e){console.log(e);}
+}
+
+async function prepareMedia(video){
+  localStream=await navigator.mediaDevices.getUserMedia({audio:true,video:video?{facingMode:"user"}:false});
+  const lv=$("localV");
+  lv.srcObject=localStream;
+  lv.classList.toggle("hide",!video);
+  $("camBtn").classList.toggle("hide",!video);
+  $("micBtn").classList.remove("off");
+  $("camBtn").classList.remove("off");
+}
+
+function makePC(){
+  pc=new RTCPeerConnection(ICE);
+  localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
+  pc.ontrack=e=>{$("remoteV").srcObject=e.streams[0];$("remoteV").play().catch(()=>{});};
+  pc.onicecandidate=e=>{if(e.candidate)sendSig(callPeer,"ice",{candidate:e.candidate.toJSON()});};
+  pc.onconnectionstatechange=()=>{
+    if(!pc)return;
+    const s=pc.connectionState;
+    if(s==="connected")$("callText").textContent="কল চলছে";
+    else if(s==="failed"){say("সংযোগ হয়নি। নেটওয়ার্ক বদলে আবার চেষ্টা করুন");endCall(true);}
+    else if(s==="disconnected")$("callText").textContent="সংযোগ দুর্বল...";
+  };
+}
+
+function showCallUI(text){
+  $("callText").textContent=text;
+  $("callUI").classList.remove("hide");
+}
+
+async function startCall(video){
+  if(pc||pendingOffer){say("আগে চলমান কল শেষ করুন");return;}
+  if(!navigator.mediaDevices||!window.RTCPeerConnection){say("এই ব্রাউজারে কল সাপোর্ট নেই");return;}
+  callPeer=chatUid; callVideo=video;
+  try{await prepareMedia(video);}
+  catch(e){say("ক্যামেরা/মাইক্রোফোনের অনুমতি দিন");cleanupCall();return;}
+  makePC();
+  const offer=await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  showCallUI("কল করা হচ্ছে...");
+  await sendSig(callPeer,"offer",{name:(myProfile&&myProfile.full_name)||"কেউ",video,sdp:{type:offer.type,sdp:offer.sdp}});
+  callTimer=setTimeout(()=>{if(pc&&!remoteSet){say("কেউ কল ধরেনি");endCall(true);}},45000);
+}
+
+async function onSig(m){
+  if(!m||!me)return;
+  if(m.type==="offer"){
+    if(pc||pendingOffer){sendSig(m.from,"busy");return;}
+    pendingOffer=m; pendingIce=[];
+    $("inText").textContent=`${m.name||"কেউ"} ${m.video?"ভিডিও":"ভয়েস"} কল করছেন`;
+    $("inUI").classList.remove("hide");
+    if(navigator.vibrate)navigator.vibrate([300,200,300,200,300]);
+  }
+  else if(m.type==="ice"){
+    if(pc&&pc.remoteDescription)pc.addIceCandidate(m.candidate).catch(()=>{});
+    else pendingIce.push(m.candidate);
+  }
+  else if(m.type==="answer"){
+    if(pc&&m.from===callPeer&&!remoteSet){
+      await pc.setRemoteDescription(m.sdp);
+      remoteSet=true;
+      clearTimeout(callTimer);
+      for(const c of pendingIce)pc.addIceCandidate(c).catch(()=>{});
+      pendingIce=[];
+      $("callText").textContent="সংযুক্ত হচ্ছে...";
+    }
+  }
+  else if(m.type==="reject"){say("কল বাতিল করা হয়েছে");cleanupCall();}
+  else if(m.type==="busy"){say("বন্ধু অন্য কলে ব্যস্ত");cleanupCall();}
+  else if(m.type==="hangup"){
+    if(pendingOffer&&pendingOffer.from===m.from){pendingOffer=null;pendingIce=[];$("inUI").classList.add("hide");say("মিসড কল");}
+    else if(pc&&m.from===callPeer){say("কল শেষ হয়েছে",true);cleanupCall();}
+  }
+}
+
+async function acceptCall(){
+  const m=pendingOffer;
+  if(!m)return;
+  $("inUI").classList.add("hide");
+  callPeer=m.from; callVideo=m.video;
+  try{await prepareMedia(m.video);}
+  catch(e){say("ক্যামেরা/মাইক্রোফোনের অনুমতি দিন");sendSig(m.from,"reject");cleanupCall();return;}
+  makePC();
+  await pc.setRemoteDescription(m.sdp);
+  remoteSet=true;
+  for(const c of pendingIce)pc.addIceCandidate(c).catch(()=>{});
+  pendingIce=[]; pendingOffer=null;
+  const ans=await pc.createAnswer();
+  await pc.setLocalDescription(ans);
+  showCallUI("সংযুক্ত হচ্ছে...");
+  sendSig(callPeer,"answer",{sdp:{type:ans.type,sdp:ans.sdp}});
+}
+
+function rejectCall(){
+  if(pendingOffer)sendSig(pendingOffer.from,"reject");
+  pendingOffer=null; pendingIce=[];
+  $("inUI").classList.add("hide");
+}
+
+function endCall(notify){
+  if(notify&&callPeer)sendSig(callPeer,"hangup");
+  cleanupCall();
+}
+
+function cleanupCall(){
+  clearTimeout(callTimer);
+  if(pc){try{pc.close();}catch(e){} pc=null;}
+  if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}
+  remoteSet=false; pendingIce=[]; callPeer=null; pendingOffer=null;
+  $("remoteV").srcObject=null; $("localV").srcObject=null;
+  $("callUI").classList.add("hide");
+  $("inUI").classList.add("hide");
+}
+
+function toggleMic(){
+  if(!localStream)return;
+  const t=localStream.getAudioTracks(); if(!t.length)return;
+  t[0].enabled=!t[0].enabled;
+  $("micBtn").classList.toggle("off",!t[0].enabled);
+}
+function toggleCam(){
+  if(!localStream)return;
+  const t=localStream.getVideoTracks(); if(!t.length)return;
+  t[0].enabled=!t[0].enabled;
+  $("camBtn").classList.toggle("off",!t[0].enabled);
 }
 
 boot();
