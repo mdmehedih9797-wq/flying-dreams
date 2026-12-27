@@ -4,28 +4,33 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Flying Dreams</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1877f2">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
-*{box-sizing:border-box}
-body{font-family:Arial,sans-serif;background:#f0f2f5;margin:0;color:#222}
-button,input,textarea{font-size:16px;border-radius:8px;font-family:inherit}
-.btn{background:#1877f2;color:#fff;border:0;padding:11px 16px;cursor:pointer}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:#f0f2f5;margin:0;color:#222}
+button,input,textarea{font-size:16px;border-radius:10px;font-family:inherit}
+.btn{background:#1877f2;color:#fff;border:0;padding:11px 16px;cursor:pointer;font-weight:600}
 .btn.gray{background:#e4e6eb;color:#222}
 .btn.red{background:#e4e6eb;color:#c00}
 .btn.green{background:#22a559}
 .btn.danger{background:#d93025}
 .btn:disabled{opacity:.6}
-input,textarea{width:100%;padding:12px;margin:6px 0;border:1px solid #ccc}
+input,textarea{width:100%;padding:12px;margin:6px 0;border:1px solid #ccd0d5;background:#fff}
+input:focus,textarea:focus{outline:2px solid #1877f244;border-color:#1877f2}
 .hide{display:none!important}
-#msg{text-align:center;min-height:22px;margin:8px 0}
+#msg{text-align:center;min-height:22px;margin:8px 0;padding:0 10px}
 .err{color:#c00}.ok{color:#080}
-.box{max-width:400px;margin:30px auto;background:#fff;padding:22px;border-radius:14px;box-shadow:0 2px 10px #0002}
+.box{max-width:400px;margin:30px auto;background:#fff;padding:24px;border-radius:16px;box-shadow:0 4px 18px #0002}
 .box h1{color:#1877f2;text-align:center;margin:0 0 14px}
 .tabs{display:flex;gap:6px;margin-bottom:6px}
-.tabs button{flex:1;background:#e4e6eb;color:#000;border:0;padding:12px}
+.tabs button{flex:1;background:#e4e6eb;color:#000;border:0;padding:12px;font-weight:600}
 .tabs button.on{background:#1877f2;color:#fff}
 #goBtn{width:100%}
-header{position:sticky;top:0;z-index:5;background:#1877f2;color:#fff;display:flex;align-items:center;justify-content:space-between;padding:10px 14px}
+header{position:sticky;top:0;z-index:5;background:linear-gradient(90deg,#1877f2,#3b8fff);color:#fff;display:flex;align-items:center;justify-content:space-between;padding:10px 14px;box-shadow:0 2px 6px #0003}
 .logo{display:flex;align-items:center;gap:8px;font-size:21px;font-weight:bold}
 header button{background:#fff3;color:#fff;border:0;padding:8px 12px;cursor:pointer}
 main{max-width:600px;margin:0 auto;padding:10px 10px 90px}
@@ -34,7 +39,7 @@ nav button{position:relative;flex:1;background:none;border:0;padding:8px 2px;fon
 nav button span{display:block;font-size:22px}
 nav button.on{color:#1877f2;font-weight:bold}
 .bd{position:absolute;top:2px;right:18%;background:#e0245e;color:#fff;border-radius:10px;font-size:11px;min-width:18px;height:18px;line-height:18px;text-align:center;font-style:normal;padding:0 5px;font-weight:bold}
-.card{background:#fff;border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px #0002}
+.card{background:#fff;border-radius:14px;padding:12px;margin-bottom:10px;box-shadow:0 1px 4px #0002}
 .row{display:flex;gap:10px;align-items:center}
 .row input{flex:1;margin:0}
 .row .btn{width:auto}
@@ -45,9 +50,9 @@ nav button.on{color:#1877f2;font-weight:bold}
 .nt.unread{background:#e7f0fe}
 .av{border-radius:50%;object-fit:cover;background:#1877f2;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;flex-shrink:0}
 .lnk{cursor:pointer}
-.post-img{width:100%;border-radius:8px;margin-top:8px;max-height:420px;object-fit:cover}
+.post-img{width:100%;border-radius:10px;margin-top:8px;max-height:420px;object-fit:cover}
 .small{color:#65676b;font-size:13px}
-.cover{height:150px;border-radius:12px;background:#9ab8e8 center/cover no-repeat}
+.cover{height:150px;border-radius:14px;background:#9ab8e8 center/cover no-repeat}
 .pav{margin:-45px 0 0 14px;width:fit-content}
 .pav .av{border:4px solid #fff}
 .del{background:none;border:0;color:#c00;cursor:pointer;margin-left:auto}
@@ -55,10 +60,10 @@ label.file{display:block;margin:8px 0 2px;font-size:14px;color:#444}
 .actions{display:flex;border-top:1px solid #eee;margin-top:10px;padding-top:6px}
 .actions button{flex:1;background:none;border:0;padding:8px 2px;font-size:14px;color:#65676b;cursor:pointer}
 .actions button.liked{color:#e0245e;font-weight:bold}
-.cm{background:#f0f2f5;border-radius:10px;padding:8px 10px;margin:6px 0;flex:1}
+.cm{background:#f0f2f5;border-radius:12px;padding:8px 10px;margin:6px 0;flex:1}
 .cmbox{margin-top:8px}
-.chatbox{height:calc(100vh - 330px);min-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:8px;background:#fff;border-radius:12px;margin-bottom:8px}
-.b{max-width:78%;padding:8px 12px;border-radius:14px;word-wrap:break-word;white-space:pre-wrap}
+.chatbox{height:calc(100vh - 330px);min-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:8px;background:#fff;border-radius:14px;margin-bottom:8px}
+.b{max-width:78%;padding:8px 12px;border-radius:16px;word-wrap:break-word;white-space:pre-wrap}
 .b.me{align-self:flex-end;background:#1877f2;color:#fff}
 .b.th{align-self:flex-start;background:#e4e6eb}
 .b img,.b video{max-width:100%;border-radius:10px;display:block;margin-bottom:4px}
@@ -72,7 +77,7 @@ label.file{display:block;margin:8px 0 2px;font-size:14px;color:#444}
 #callBar button.off{background:#777}
 #callBar button.end{background:#d93025}
 #inUI{position:fixed;top:0;left:0;right:0;bottom:0;background:#000b;z-index:60;display:flex;align-items:center;justify-content:center}
-#inUI .in{background:#fff;border-radius:16px;padding:24px;width:min(320px,90%);text-align:center}
+#inUI .in{background:#fff;border-radius:18px;padding:24px;width:min(320px,90%);text-align:center}
 #inUI .in h3{margin:0 0 18px}
 #inUI .in .row{justify-content:center}
 </style>
@@ -193,6 +198,7 @@ function ringStop(){
   if(navigator.vibrate)navigator.vibrate(0);
 }
 
+/* ---------- লগইন ---------- */
 function setTab(m){
   mode=m;
   $("name").classList.toggle("hide",m!=="reg");
@@ -336,6 +342,7 @@ async function onNotif(n){
   say("🔔 "+name+" "+plain,true);
   refreshBadges();
   if(curPage==="notif")pageNotif();
+  if(curPage==="chat")pageChatList();
 }
 
 async function pageNotif(){
@@ -697,10 +704,46 @@ function onNewMsg(m){
 async function pageChatList(){
   $("page").innerHTML=`<div class="card"><h3 style="margin-top:0">মেসেজ</h3><div id="clist"><p class="small">লোড হচ্ছে...</p></div></div>`;
   const fs=(await getFriendships()).filter(f=>f.status==="accepted");
-  if(!fs.length){$("clist").innerHTML=`<p class="small">মেসেজ করতে আগে কাউকে বন্ধু বানান। <b class="lnk" style="color:#1877f2" onclick="go('friends')">বন্ধু ট্যাবে যান</b></p>`;return;}
+  if(!fs.length){
+    $("clist").innerHTML=`<p class="small">মেসেজ করতে আগে কাউকে বন্ধু বানান। <b class="lnk" style="color:#1877f2" onclick="go('friends')">বন্ধু ট্যাবে যান</b></p>`;
+    return;
+  }
   const ids=fs.map(f=>f.requester===me.id?f.addressee:f.requester);
-  const {data}=await sb.from("profiles").select("id,full_name,avatar_url").in("id",ids);
-  $("clist").innerHTML=(data||[]).map(p=>`<div class="person">${av(p,48)}<div class="name">${esc(p.full_name||"ব্যবহারকারী")}</div><button class="btn" onclick="openChat('${p.id}')">চ্যাট</button></div>`).join("");
+  const [pr,ms,nt]=await Promise.all([
+    sb.from("profiles").select("id,full_name,avatar_url").in("id",ids),
+    sb.from("messages").select("*").or(`sender.eq.${me.id},receiver.eq.${me.id}`).order("created_at",{ascending:false}).limit(300),
+    sb.from("notifications").select("actor_id").eq("user_id",me.id).eq("type","message").eq("is_read",false).limit(500)
+  ]);
+  const last={}, unread={};
+  (ms.data||[]).forEach(m=>{
+    const other=m.sender===me.id?m.receiver:m.sender;
+    if(!last[other])last[other]=m;
+  });
+  (nt.data||[]).forEach(n=>{unread[n.actor_id]=(unread[n.actor_id]||0)+1;});
+  const list=(pr.data||[]).slice().sort((a,b)=>{
+    const ta=last[a.id]?new Date(last[a.id].created_at).getTime():0;
+    const tb=last[b.id]?new Date(last[b.id].created_at).getTime():0;
+    return tb-ta;
+  });
+  $("clist").innerHTML=list.map(p=>{
+    const m=last[p.id], u=unread[p.id]||0;
+    let prev="এখনো কোনো মেসেজ নেই", time="";
+    if(m){
+      let t=m.content?m.content:(m.media_type==="video"?"🎥 ভিডিও":"📷 ছবি");
+      if(t.length>40)t=t.slice(0,40)+"…";
+      prev=(m.sender===me.id?"আপনি: ":"")+t;
+      time=new Date(m.created_at).toLocaleTimeString("bn-BD",{hour:"2-digit",minute:"2-digit"});
+    }
+    return `<div class="person lnk" onclick="openChat('${p.id}')">${av(p,48)}
+      <div style="flex:1;min-width:0">
+        <div style="font-weight:bold">${esc(p.full_name||"ব্যবহারকারী")}</div>
+        <div class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${u?"font-weight:bold;color:#222":""}">${esc(prev)}</div>
+      </div>
+      <div style="text-align:right">
+        <div class="small">${time}</div>
+        ${u?`<span style="display:inline-block;background:#e0245e;color:#fff;border-radius:10px;font-size:12px;min-width:20px;padding:1px 6px;text-align:center">${u}</span>`:""}
+      </div></div>`;
+  }).join("");
 }
 
 function msgHtml(m){
@@ -937,6 +980,11 @@ function toggleCam(){
   const t=localStream.getVideoTracks(); if(!t.length)return;
   t[0].enabled=!t[0].enabled;
   $("camBtn").classList.toggle("off",!t[0].enabled);
+}
+
+/* ---------- অ্যাপ ইনস্টল (PWA) ও শুরু ---------- */
+if("serviceWorker" in navigator){
+  navigator.serviceWorker.register("sw.js").catch(()=>{});
 }
 
 boot();
