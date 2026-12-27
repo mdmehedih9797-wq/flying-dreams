@@ -34,10 +34,12 @@ nav button.on{color:#1877f2;font-weight:bold}
 .card{background:#fff;border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px #0002}
 .row{display:flex;gap:10px;align-items:center}
 .row input{flex:1;margin:0}
+.row .btn{width:auto}
 .person{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid #eee}
 .person .name{flex:1;font-weight:bold}
 .person .btn{padding:8px 12px;font-size:14px;white-space:nowrap}
 .av{border-radius:50%;object-fit:cover;background:#1877f2;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;flex-shrink:0}
+.lnk{cursor:pointer}
 .post-img{width:100%;border-radius:8px;margin-top:8px;max-height:420px;object-fit:cover}
 .small{color:#65676b;font-size:13px}
 .cover{height:150px;border-radius:12px;background:#9ab8e8 center/cover no-repeat}
@@ -45,6 +47,11 @@ nav button.on{color:#1877f2;font-weight:bold}
 .pav .av{border:4px solid #fff}
 .del{background:none;border:0;color:#c00;cursor:pointer;margin-left:auto}
 label.file{display:block;margin:8px 0 2px;font-size:14px;color:#444}
+.actions{display:flex;border-top:1px solid #eee;margin-top:10px;padding-top:6px}
+.actions button{flex:1;background:none;border:0;padding:8px 2px;font-size:14px;color:#65676b;cursor:pointer}
+.actions button.liked{color:#e0245e;font-weight:bold}
+.cm{background:#f0f2f5;border-radius:10px;padding:8px 10px;margin:6px 0;flex:1}
+.cmbox{margin-top:8px}
 </style>
 </head>
 <body>
@@ -87,6 +94,10 @@ const SUPABASE_KEY="sb_publishable_RKrbN_sz0S1LtkeRLN9vAQ_4yD2YIN2";
 const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const $=id=>document.getElementById(id);
 let mode="login", me=null, myProfile=null;
+let curPage="home", viewUid=null, lastQuery="";
+let feedCtx={el:"feed",uid:null};
+const openCm=new Set();
+const postText={};
 
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function say(t,ok){const m=$("msg");m.textContent=t;m.className=ok?"ok":"err";}
@@ -161,13 +172,20 @@ async function ensureProfile(){
 
 function av(p,size){
   const n=(p&&p.full_name)||"?";
-  if(p&&p.avatar_url)return `<img class="av" style="width:${size}px;height:${size}px" src="${esc(p.avatar_url)}">`;
-  return `<div class="av" style="width:${size}px;height:${size}px;font-size:${Math.round(size/2)}px">${esc(n.charAt(0))}</div>`;
+  const id=p&&p.id?` onclick="viewProfile('${p.id}')"`:"";
+  if(p&&p.avatar_url)return `<img class="av lnk" style="width:${size}px;height:${size}px" src="${esc(p.avatar_url)}"${id}>`;
+  return `<div class="av lnk" style="width:${size}px;height:${size}px;font-size:${Math.round(size/2)}px"${id}>${esc(n.charAt(0))}</div>`;
+}
+function nameLink(p){
+  return `<b class="lnk" onclick="viewProfile('${p.id||""}')">${esc(p.full_name||"ব্যবহারকারী")}</b>`;
+}
+
+function setNav(p){
+  ["home","friends","chat","notif","me"].forEach(k=>$("n-"+k).classList.toggle("on",k===p));
 }
 
 function go(p){
-  ["home","friends","chat","notif","me"].forEach(k=>$("n-"+k).classList.toggle("on",k===p));
-  say("");
+  curPage=p; setNav(p); say("");
   if(p==="home")pageHome();
   else if(p==="me")pageMe();
   else if(p==="friends")pageFriends();
@@ -185,7 +203,7 @@ async function upload(file,folder){
   return sb.storage.from("media").getPublicUrl(path).data.publicUrl;
 }
 
-/* ---------- হোম ---------- */
+/* ---------- হোম ও ফিড ---------- */
 function pageHome(){
   $("page").innerHTML=`
   <div class="card">
@@ -194,7 +212,7 @@ function pageHome(){
     <button id="pBtn" class="btn" onclick="makePost()" style="width:100%">পোস্ট করুন</button>
   </div>
   <div id="feed"><p class="small" style="text-align:center">লোড হচ্ছে...</p></div>`;
-  loadFeed();
+  loadFeed("feed",null);
 }
 
 async function makePost(){
@@ -212,34 +230,111 @@ async function makePost(){
   }catch(e){say("পোস্ট হয়নি: "+(e.message||e));$("pBtn").disabled=false;}
 }
 
-async function loadFeed(){
-  const {data:posts,error}=await sb.from("posts").select("*").order("created_at",{ascending:false}).limit(50);
-  if(error){$("feed").innerHTML=`<p class="err">ফিড লোড হয়নি: ${esc(error.message)}</p>`;return;}
-  if(!posts.length){$("feed").innerHTML=`<div class="card small" style="text-align:center">এখনো কোনো পোস্ট নেই। প্রথম পোস্টটি আপনি করুন!</div>`;return;}
-  const ids=[...new Set(posts.map(p=>p.user_id))];
+function reloadFeed(){loadFeed(feedCtx.el,feedCtx.uid);}
+
+async function loadFeed(el,uid){
+  feedCtx={el,uid};
+  const box=$(el); if(!box)return;
+  let q=sb.from("posts").select("*").order("created_at",{ascending:false}).limit(50);
+  if(uid)q=q.eq("user_id",uid);
+  const {data:posts,error}=await q;
+  if(error){box.innerHTML=`<p class="err">ফিড লোড হয়নি: ${esc(error.message)}</p>`;return;}
+  if(!posts.length){box.innerHTML=`<div class="card small" style="text-align:center">এখনো কোনো পোস্ট নেই।</div>`;return;}
+
+  const pids=posts.map(p=>p.id);
+  const [lk,cm]=await Promise.all([
+    sb.from("likes").select("post_id,user_id").in("post_id",pids),
+    sb.from("comments").select("*").in("post_id",pids).order("created_at",{ascending:true})
+  ]);
+  const likes=lk.data||[], comments=cm.data||[];
+
+  const ids=[...new Set([...posts.map(p=>p.user_id),...comments.map(c=>c.user_id)])];
   const {data:profs}=await sb.from("profiles").select("id,full_name,avatar_url").in("id",ids);
   const map={};(profs||[]).forEach(p=>map[p.id]=p);
-  $("feed").innerHTML=posts.map(p=>{
-    const a=map[p.user_id]||{full_name:"অজানা"};
+
+  box.innerHTML=posts.map(p=>{
+    postText[p.id]=p.content||"";
+    const a=map[p.user_id]||{id:p.user_id,full_name:"অজানা"};
+    const pl=likes.filter(l=>l.post_id===p.id);
+    const liked=pl.some(l=>l.user_id===me.id);
+    const pc=comments.filter(c=>c.post_id===p.id);
+    const open=openCm.has(p.id);
+    const cmHtml=pc.map(c=>{
+      const ca=map[c.user_id]||{id:c.user_id,full_name:"অজানা"};
+      return `<div class="row" style="align-items:flex-start;margin:6px 0">${av(ca,32)}
+        <div class="cm">${nameLink(ca)}
+        ${c.user_id===me.id?`<button class="del" onclick="delComment('${c.id}')">✕</button>`:""}
+        <div style="white-space:pre-wrap">${esc(c.content)}</div></div></div>`;
+    }).join("");
     return `<div class="card">
       <div class="row">${av(a,40)}
-        <div><b>${esc(a.full_name||"ব্যবহারকারী")}</b><div class="small">${new Date(p.created_at).toLocaleString("bn-BD")}</div></div>
+        <div>${nameLink(a)}<div class="small">${new Date(p.created_at).toLocaleString("bn-BD")}</div></div>
         ${p.user_id===me.id?`<button class="del" onclick="delPost('${p.id}')">মুছুন</button>`:""}
       </div>
       ${p.content?`<p style="white-space:pre-wrap">${esc(p.content)}</p>`:""}
       ${p.image_url?`<img class="post-img" src="${esc(p.image_url)}">`:""}
+      <div class="small" style="margin-top:8px">${pl.length} লাইক · ${pc.length} কমেন্ট</div>
+      <div class="actions">
+        <button class="${liked?"liked":""}" onclick="toggleLike('${p.id}',${liked})">${liked?"❤️":"🤍"} লাইক</button>
+        <button onclick="toggleCm('${p.id}')">💬 কমেন্ট</button>
+        <button onclick="sharePost('${p.id}')">↗ শেয়ার</button>
+      </div>
+      <div id="cm-${p.id}" class="cmbox ${open?"":"hide"}">
+        ${cmHtml}
+        <div class="row"><input id="ci-${p.id}" placeholder="কমেন্ট লিখুন..."><button class="btn" onclick="addComment('${p.id}')">পাঠান</button></div>
+      </div>
     </div>`;
   }).join("");
+}
+
+async function toggleLike(id,liked){
+  let r;
+  if(liked) r=await sb.from("likes").delete().eq("post_id",id).eq("user_id",me.id);
+  else r=await sb.from("likes").insert({post_id:id});
+  if(r.error){say("লাইক হয়নি: "+r.error.message);return;}
+  reloadFeed();
+}
+
+function toggleCm(id){
+  const el=$("cm-"+id);
+  if(!el)return;
+  el.classList.toggle("hide");
+  if(el.classList.contains("hide"))openCm.delete(id);else openCm.add(id);
+}
+
+async function addComment(id){
+  const inp=$("ci-"+id);
+  const content=inp.value.trim();
+  if(!content)return;
+  const r=await sb.from("comments").insert({post_id:id,content});
+  if(r.error){say("কমেন্ট হয়নি: "+r.error.message);return;}
+  openCm.add(id);
+  reloadFeed();
+}
+
+async function delComment(id){
+  const r=await sb.from("comments").delete().eq("id",id);
+  if(r.error){say("মোছা হয়নি: "+r.error.message);return;}
+  reloadFeed();
+}
+
+async function sharePost(id){
+  const text=(postText[id]||"Flying Dreams-এ একটি পোস্ট").slice(0,120);
+  const url=location.href.split("#")[0];
+  try{
+    if(navigator.share){await navigator.share({title:"Flying Dreams",text,url});}
+    else{await navigator.clipboard.writeText(url);say("লিংক কপি হয়েছে",true);}
+  }catch(e){}
 }
 
 async function delPost(id){
   if(!confirm("পোস্টটি মুছবেন?"))return;
   const r=await sb.from("posts").delete().eq("id",id);
   if(r.error){say("মোছা হয়নি: "+r.error.message);return;}
-  loadFeed();
+  reloadFeed();
 }
 
-/* ---------- প্রোফাইল ---------- */
+/* ---------- নিজের প্রোফাইল ---------- */
 function pageMe(){
   const p=myProfile||{};
   $("page").innerHTML=`
@@ -259,7 +354,10 @@ function pageMe(){
     <label class="file">প্রোফাইল ছবি</label><input id="eAv" type="file" accept="image/*">
     <label class="file">কভার ছবি</label><input id="eCov" type="file" accept="image/*">
     <button id="eBtn" class="btn" onclick="saveProfile()" style="width:100%;margin-top:8px">সেভ করুন</button>
-  </div>`;
+  </div>
+  <h3 style="margin:14px 4px 6px">আমার পোস্ট</h3>
+  <div id="feed"></div>`;
+  loadFeed("feed",me.id);
 }
 
 async function saveProfile(){
@@ -280,9 +378,41 @@ async function saveProfile(){
   }catch(e){say("সেভ হয়নি: "+(e.message||e));$("eBtn").disabled=false;}
 }
 
-/* ---------- বন্ধু ---------- */
-let lastQuery="";
+/* ---------- অন্যের প্রোফাইল ---------- */
+async function viewProfile(uid){
+  if(!uid)return;
+  if(uid===me.id){go("me");return;}
+  curPage="profile"; viewUid=uid; setNav(""); say("");
+  $("page").innerHTML=`<p class="small" style="text-align:center">লোড হচ্ছে...</p>`;
+  const {data:p}=await sb.from("profiles").select("*").eq("id",uid).maybeSingle();
+  if(!p){$("page").innerHTML=`<div class="card">প্রোফাইল পাওয়া যায়নি।</div>`;return;}
+  const fs=await getFriendships();
+  const f=findF(fs,uid);
+  let act=`<button class="btn" onclick="sendReq('${uid}')">বন্ধু যোগ করুন</button>`;
+  if(f){
+    if(f.status==="accepted")act=`<span class="small">✔ বন্ধু</span> <button class="btn red" onclick="removeF('${f.id}')">বাদ দিন</button>`;
+    else if(f.requester===me.id)act=`<span class="small">অনুরোধ পাঠানো হয়েছে</span> <button class="btn red" onclick="removeF('${f.id}')">বাতিল</button>`;
+    else act=`<button class="btn" onclick="acceptReq('${f.id}')">গ্রহণ করুন</button>`;
+  }
+  $("page").innerHTML=`
+  <button class="btn gray" onclick="go('home')" style="margin-bottom:8px">← হোমে ফিরুন</button>
+  <div class="card" style="padding:0 0 14px">
+    <div class="cover" style="${p.cover_url?`background-image:url('${esc(p.cover_url)}')`:""}"></div>
+    <div class="pav">${av(p,90)}</div>
+    <div style="padding:8px 14px">
+      <h2 style="margin:4px 0">${esc(p.full_name||"ব্যবহারকারী")}</h2>
+      <p style="white-space:pre-wrap">${esc(p.bio||"বায়ো এখনো লেখা হয়নি")}</p>
+      <div class="row" style="flex-wrap:wrap">${act}
+        <button class="btn gray" onclick="say('চ্যাট পরের ধাপে আসছে')">💬 মেসেজ</button>
+      </div>
+    </div>
+  </div>
+  <h3 style="margin:14px 4px 6px">${esc(p.full_name||"")}-এর পোস্ট</h3>
+  <div id="feed"></div>`;
+  loadFeed("feed",uid);
+}
 
+/* ---------- বন্ধু ---------- */
 function pageFriends(){
   $("page").innerHTML=`
   <div class="card">
@@ -324,7 +454,7 @@ async function searchUsers(){
       else if(f.requester===me.id)act=`<span class="small">অনুরোধ পাঠানো হয়েছে</span>`;
       else act=`<button class="btn" onclick="acceptReq('${f.id}')">গ্রহণ করুন</button>`;
     }
-    return `<div class="person">${av(p,44)}<div class="name">${esc(p.full_name||"ব্যবহারকারী")}</div>${act}</div>`;
+    return `<div class="person">${av(p,44)}<div class="name">${nameLink(p)}</div>${act}</div>`;
   }).join("");
 }
 
@@ -339,36 +469,40 @@ async function loadFriends(){
   const incoming=fs.filter(f=>f.status==="pending"&&f.addressee===me.id);
   const sent=fs.filter(f=>f.status==="pending"&&f.requester===me.id);
   const friends=fs.filter(f=>f.status==="accepted");
-  const other=f=>map[f.requester===me.id?f.addressee:f.requester]||{full_name:"অজানা"};
+  const other=f=>{const id=f.requester===me.id?f.addressee:f.requester;return map[id]||{id,full_name:"অজানা"};};
 
   $("freq").innerHTML=incoming.length?`<div class="card"><h3 style="margin-top:0">বন্ধুর অনুরোধ (${incoming.length})</h3>`+
-    incoming.map(f=>{const p=other(f);return `<div class="person">${av(p,44)}<div class="name">${esc(p.full_name||"ব্যবহারকারী")}</div>
+    incoming.map(f=>{const p=other(f);return `<div class="person">${av(p,44)}<div class="name">${nameLink(p)}</div>
       <button class="btn" onclick="acceptReq('${f.id}')">গ্রহণ</button>
       <button class="btn red" onclick="removeF('${f.id}')">বাতিল</button></div>`;}).join("")+`</div>`:"";
 
   $("flist").innerHTML=`<div class="card"><h3 style="margin-top:0">আমার বন্ধু (${friends.length})</h3>`+
-    (friends.length?friends.map(f=>{const p=other(f);return `<div class="person">${av(p,44)}<div class="name">${esc(p.full_name||"ব্যবহারকারী")}</div>
+    (friends.length?friends.map(f=>{const p=other(f);return `<div class="person">${av(p,44)}<div class="name">${nameLink(p)}</div>
       <button class="btn red" onclick="removeF('${f.id}')">বাদ দিন</button></div>`;}).join(""):`<p class="small">এখনো কোনো বন্ধু নেই। ওপরে নাম দিয়ে খুঁজুন।</p>`)+
     (sent.length?`<p class="small">পাঠানো অনুরোধ: ${sent.length}টি অপেক্ষমাণ</p>`:"")+`</div>`;
 }
 
-async function refreshFriends(){
-  await loadFriends();
-  if(lastQuery){$("sq").value=lastQuery;await searchUsers();}
+async function afterFriendChange(){
+  if(curPage==="friends"){
+    await loadFriends();
+    if(lastQuery){$("sq").value=lastQuery;await searchUsers();}
+  }else if(curPage==="profile"){
+    viewProfile(viewUid);
+  }
 }
 
 async function sendReq(id){
   const r=await sb.from("friendships").insert({addressee:id});
   if(r.error){say(r.error.code==="23505"?"আগেই অনুরোধ পাঠানো হয়েছে":"পাঠানো যায়নি: "+r.error.message);return;}
   say("অনুরোধ পাঠানো হয়েছে",true);
-  refreshFriends();
+  afterFriendChange();
 }
 
 async function acceptReq(id){
   const r=await sb.from("friendships").update({status:"accepted"}).eq("id",id);
   if(r.error){say("গ্রহণ করা যায়নি: "+r.error.message);return;}
   say("এখন আপনারা বন্ধু",true);
-  refreshFriends();
+  afterFriendChange();
 }
 
 async function removeF(id){
@@ -376,7 +510,7 @@ async function removeF(id){
   const r=await sb.from("friendships").delete().eq("id",id);
   if(r.error){say("সম্ভব হয়নি: "+r.error.message);return;}
   say("");
-  refreshFriends();
+  afterFriendChange();
 }
 
 boot();
