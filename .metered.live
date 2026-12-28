@@ -1,0 +1,28 @@
+const TURN_APP = "YOUR_APP_NAME";
+const TURN_KEY = "YOUR_API_KEY";
+
+async function loadTurn() {
+  try {
+    const r = await fetch("https://" + TURN_APP + ".metered.live/api/v1/turn/credentials?apiKey=" + TURN_KEY);
+    const list = await r.json();
+    if (Array.isArray(list) && list.length && typeof ICE !== "undefined") {
+      ICE.iceServers = [{ urls: "stun:stun.l.google.com:19302" }].concat(list);
+    }
+  } catch (e) {
+    console.log("TURN load failed", e);
+  }
+}
+loadTurn();
+setInterval(loadTurn, 30 * 60 * 1000);
+
+const origGUM = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+navigator.mediaDevices.getUserMedia = function (c) {
+  c = c || {};
+  if (c.audio) {
+    c.audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+  }
+  if (c.video) {
+    c.video = { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } };
+  }
+  return origGUM(c);
+};
